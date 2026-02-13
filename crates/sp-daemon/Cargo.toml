@@ -1,0 +1,18 @@
+[package]
+name = "sp-daemon"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sp-core = { workspace = true }
+sp-server = { workspace = true }
+sp-spotify = { workspace = true }
+
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
