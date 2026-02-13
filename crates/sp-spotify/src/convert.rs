@@ -124,3 +124,176 @@ pub(crate) fn convert_device(device: &Device) -> DeviceInfo {
 fn chrono_to_std(d: chrono::Duration) -> Duration {
     Duration::from_millis(d.num_milliseconds().max(0).cast_unsigned())
 }
+
+#[cfg(test)]
+mod tests {
+    use sp_core::RepeatMode;
+
+    use super::*;
+
+    // RepeatState ↔ RepeatMode roundtrips
+
+    #[test]
+    fn convert_repeat_state_off() {
+        assert_eq!(convert_repeat_state(RepeatState::Off), RepeatMode::Off);
+    }
+
+    #[test]
+    fn convert_repeat_state_track() {
+        assert_eq!(convert_repeat_state(RepeatState::Track), RepeatMode::Track);
+    }
+
+    #[test]
+    fn convert_repeat_state_context() {
+        assert_eq!(
+            convert_repeat_state(RepeatState::Context),
+            RepeatMode::Context
+        );
+    }
+
+    #[test]
+    fn repeat_mode_to_rspotify_off() {
+        assert_eq!(repeat_mode_to_rspotify(RepeatMode::Off), RepeatState::Off);
+    }
+
+    #[test]
+    fn repeat_mode_to_rspotify_track() {
+        assert_eq!(
+            repeat_mode_to_rspotify(RepeatMode::Track),
+            RepeatState::Track
+        );
+    }
+
+    #[test]
+    fn repeat_mode_to_rspotify_context() {
+        assert_eq!(
+            repeat_mode_to_rspotify(RepeatMode::Context),
+            RepeatState::Context
+        );
+    }
+
+    #[test]
+    fn repeat_mode_full_roundtrip() {
+        for mode in [RepeatMode::Off, RepeatMode::Track, RepeatMode::Context] {
+            let rspotify_state = repeat_mode_to_rspotify(mode);
+            let back = convert_repeat_state(rspotify_state);
+            assert_eq!(mode, back);
+        }
+    }
+
+    // chrono_to_std
+
+    #[test]
+    fn chrono_to_std_positive() {
+        let d = chrono::Duration::milliseconds(5000);
+        assert_eq!(chrono_to_std(d), Duration::from_millis(5000));
+    }
+
+    #[test]
+    fn chrono_to_std_zero() {
+        let d = chrono::Duration::milliseconds(0);
+        assert_eq!(chrono_to_std(d), Duration::ZERO);
+    }
+
+    #[test]
+    fn chrono_to_std_negative_clamped_to_zero() {
+        let d = chrono::Duration::milliseconds(-500);
+        assert_eq!(chrono_to_std(d), Duration::ZERO);
+    }
+
+    // convert_device
+
+    #[test]
+    fn convert_device_computer() {
+        let device: Device = serde_json::from_value(serde_json::json!({
+            "id": "dev-1",
+            "is_active": true,
+            "is_private_session": false,
+            "is_restricted": false,
+            "name": "My Laptop",
+            "type": "Computer",
+            "volume_percent": 75,
+            "supports_volume": true
+        }))
+        .unwrap();
+
+        let info = convert_device(&device);
+        assert_eq!(info.id, "dev-1");
+        assert_eq!(info.name, "My Laptop");
+        assert_eq!(info.device_type, DeviceType::Computer);
+        assert!(info.active);
+    }
+
+    #[test]
+    fn convert_device_smartphone() {
+        let device: Device = serde_json::from_value(serde_json::json!({
+            "id": "dev-2",
+            "is_active": false,
+            "is_private_session": false,
+            "is_restricted": false,
+            "name": "My Phone",
+            "type": "Smartphone",
+            "volume_percent": null,
+            "supports_volume": true
+        }))
+        .unwrap();
+
+        let info = convert_device(&device);
+        assert_eq!(info.device_type, DeviceType::Smartphone);
+        assert!(!info.active);
+    }
+
+    #[test]
+    fn convert_device_speaker() {
+        let device: Device = serde_json::from_value(serde_json::json!({
+            "id": "dev-3",
+            "is_active": true,
+            "is_private_session": false,
+            "is_restricted": false,
+            "name": "Kitchen Speaker",
+            "type": "Speaker",
+            "volume_percent": 50,
+            "supports_volume": true
+        }))
+        .unwrap();
+
+        let info = convert_device(&device);
+        assert_eq!(info.device_type, DeviceType::Speaker);
+    }
+
+    #[test]
+    fn convert_device_unknown_type_maps_to_other() {
+        let device: Device = serde_json::from_value(serde_json::json!({
+            "id": "dev-4",
+            "is_active": false,
+            "is_private_session": false,
+            "is_restricted": false,
+            "name": "Tablet",
+            "type": "Tablet",
+            "volume_percent": 30,
+            "supports_volume": false
+        }))
+        .unwrap();
+
+        let info = convert_device(&device);
+        assert_eq!(info.device_type, DeviceType::Other);
+    }
+
+    #[test]
+    fn convert_device_missing_id() {
+        let device: Device = serde_json::from_value(serde_json::json!({
+            "id": null,
+            "is_active": false,
+            "is_private_session": false,
+            "is_restricted": false,
+            "name": "Anonymous",
+            "type": "Speaker",
+            "volume_percent": null,
+            "supports_volume": false
+        }))
+        .unwrap();
+
+        let info = convert_device(&device);
+        assert_eq!(info.id, "");
+    }
+}

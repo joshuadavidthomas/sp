@@ -57,6 +57,41 @@ Spotify Web API client. Used by sp-spotify.
 | `tracing` | 0.1 | Logging |
 | `tracing-subscriber` | 0.3 | Log output, `env-filter` + `fmt` features |
 
+## Testing Strategy
+
+Tests are part of every phase, not a separate activity. Each subphase includes test tasks alongside implementation.
+
+### Principles
+
+- **Unit tests colocated**: `#[cfg(test)] mod tests` in each file, testing one property per test.
+- **Integration tests in `tests/`**: per-crate, testing the public API surface.
+- **Test behavior, not wiring**: prefer real test doubles (in-memory impls, temp dirs) over mocks.
+- **No live services in CI**: tests requiring Spotify credentials are `#[ignore]`d and run manually.
+
+### Test dependencies
+
+| Crate | Version | Use |
+|-------|---------|-----|
+| `serde_json` | 1.0 | Already in workspace — used for serde roundtrip assertions |
+| `tempfile` | 3.0 | Temp directories for auth file tests |
+| `tokio` (test) | 1.0 | `#[tokio::test]` for async tests |
+
+### What to test per layer
+
+**sp-core**: ID newtypes (constructor/accessor/Display roundtrips), serde roundtrips for all domain types, enum exhaustiveness.
+
+**sp-protocol**: `Message::to_line`/`from_line` roundtrips for every variant, serde tag format verification (known-good JSON strings parsed correctly), error paths (malformed JSON, missing fields).
+
+**sp-spotify**: Conversion functions (pure, no I/O — all `convert.rs` functions), error type construction and Display, auth file operations (logout removes files, refresh_token reads file) using `tempfile`, config defaults. Provider trait impls are `#[ignore]` integration tests (need real Spotify account).
+
+**sp-protocol + sp-core combined**: end-to-end serialization — construct a `PlayState`, wrap in `Event::StateChanged`, wrap in `Message::Event`, roundtrip through `to_line`/`from_line`, assert equality.
+
+**sp-server / sp-client**: socket-level integration tests — start a listener, connect a client, send a request, receive a response.
+
+**sp-daemon**: startup/shutdown lifecycle test (no Spotify — mock provider).
+
+**sp (binary)**: CLI argument parsing tests, `--help` output verification.
+
 ## Phase 0: Project scaffolding
 
 Set up the workspace so `cargo check --workspace` passes with empty crates.
@@ -92,9 +127,15 @@ Application:
 - [x] `.editorconfig`
 - [x] `.gitignore` — `/target`
 
-### 0.4 Verify
+### 0.4 Test dependencies
+
+- [ ] Add `tempfile` to `[workspace.dependencies]`
+- [ ] Add `tokio = { workspace = true, features = ["test-util"] }` as `[dev-dependencies]` where needed
+
+### 0.5 Verify
 
 - [ ] `cargo check --workspace` passes
+- [ ] `cargo test --workspace` passes (no tests yet, but no compilation errors)
 - [ ] `cargo +nightly fmt --check` passes
 - [ ] `cargo clippy --workspace -- -D warnings` passes
 
@@ -117,6 +158,15 @@ Provider-agnostic types. Use our own opaque IDs, not Spotify URIs. Provider crat
 - [ ] Provider traits — `MusicProvider`, `PlaybackProvider`, `AuthProvider` (sp-spotify implements these)
 - [ ] Serde derives on all types
 
+#### 1.1 Tests
+
+- [ ] ID newtypes: `new` → `as_str` roundtrip, `Display` formatting
+- [ ] ID serde: JSON roundtrip for each ID type
+- [ ] ID equality and hashing: same value equal, different values not
+- [ ] Domain types serde: JSON roundtrip for `Track`, `Album`, `Artist`, `Playlist`, `PlayState`, `DeviceInfo`
+- [ ] `PlayState` with `track: None` serializes/deserializes correctly
+- [ ] `RepeatMode` and `DeviceType` enum variant serde (each variant survives roundtrip)
+
 ### 1.2 sp-protocol
 
 - [ ] `Request` enum — all client→daemon commands (PlayPause, Next, Prev, Search, GetState, etc.)
@@ -125,6 +175,19 @@ Provider-agnostic types. Use our own opaque IDs, not Spotify URIs. Provider crat
 - [ ] JSON-RPC framing — message ID, method name, params
 - [ ] Serialization/deserialization with serde_json
 - [ ] Newline-delimited message format for the socket
+
+#### 1.2 Tests
+
+- [ ] `Message::to_line`/`from_line` roundtrip for `Request`, `Response`, and `Event` variants
+- [ ] `to_line` always ends with exactly one `\n`
+- [ ] `from_line` tolerates trailing `\n` and bare JSON
+- [ ] Request tag format: known JSON strings parse to correct `Request` variants
+- [ ] Response tag format: known JSON strings parse to correct `Response` variants
+- [ ] Event tag format: known JSON strings parse to correct `Event` variants
+- [ ] `from_line` with invalid JSON returns `MessageError::Deserialize`
+- [ ] `from_line` with valid JSON but wrong shape returns `MessageError::Deserialize`
+- [ ] `ResponseError` Display messages match expected strings
+- [ ] End-to-end: `PlayState` → `Event::StateChanged` → `Message::Event` → roundtrip
 
 ### 1.3 sp-spotify
 
@@ -168,6 +231,27 @@ Quirk: librespot does an extra reconnection on first OAuth token auth (legacy ke
 - [ ] Connect event handling — external clients controlling playback
 - [ ] Web API wrapper — get current playback, search, get library
 
+#### 1.3 Tests
+
+Unit tests (no I/O):
+- [ ] `convert_repeat_state` and `repeat_mode_to_rspotify` roundtrip for all variants
+- [ ] `convert_device` maps known `DeviceType` variants correctly, unknown → `Other`
+- [ ] `chrono_to_std` clamps negative durations to zero
+- [ ] `SpotifyConfig::default()` returns expected values
+- [ ] `SpotifyError` variant Display messages are correct
+- [ ] `SpotifyError::from(librespot::core::Error)` conversion works
+
+File-based tests (tempfile):
+- [ ] `SpotifyAuth::refresh_token` reads from `{data_dir}/refresh_token`
+- [ ] `SpotifyAuth::refresh_token` returns `None` when file missing
+- [ ] `SpotifyAuth::logout` removes `credentials.json` and `refresh_token`
+- [ ] `SpotifyAuth::logout` succeeds when files don't exist
+- [ ] `SpotifyAuth::username` returns `None` when no cached credentials
+
+Integration tests (`#[ignore]`, need real Spotify account):
+- [ ] Full login → connect → get state flow
+- [ ] Playback control (play/pause/next)
+
 ### 1.4 sp-server
 
 - [ ] Unix socket listener at `$XDG_RUNTIME_DIR/sp.sock`
@@ -177,6 +261,14 @@ Quirk: librespot does an extra reconnection on first OAuth token auth (legacy ke
 - [ ] Push events to subscribed clients
 - [ ] PID file management at `$XDG_RUNTIME_DIR/sp.pid`
 
+#### 1.4 Tests
+
+- [ ] Socket listener accepts a connection and reads a `Message`
+- [ ] Multiple concurrent clients can connect
+- [ ] Parse incoming request and dispatch to handler
+- [ ] Events pushed to all subscribed clients
+- [ ] PID file created on start, removed on shutdown
+
 ### 1.5 sp-daemon
 
 - [ ] Daemon runtime — wires together sp-server and sp-spotify
@@ -184,12 +276,24 @@ Quirk: librespot does an extra reconnection on first OAuth token auth (legacy ke
 - [ ] Graceful shutdown on SIGTERM/SIGINT
 - [ ] State coordination — playback events propagated to connected clients
 
+#### 1.5 Tests
+
+- [ ] Daemon starts and shuts down cleanly (mock provider, no Spotify)
+- [ ] SIGTERM triggers graceful shutdown
+- [ ] Shutdown event pushed to connected clients
+
 ### 1.6 sp binary (daemon subcommand)
 
 - [ ] `sp daemon start` — run daemon in foreground
 - [ ] `sp daemon start -d` — fork to background
 - [ ] `sp daemon stop` — send shutdown signal
 - [ ] `sp daemon status` — check PID file and socket
+
+#### 1.6 Tests
+
+- [ ] CLI argument parsing: `sp daemon start`, `sp daemon stop`, `sp daemon status`
+- [ ] `sp daemon start -d` flag recognized
+- [ ] Unknown subcommands produce error
 
 ### 1.7 Verify
 
@@ -220,11 +324,28 @@ Connect clients to the daemon over the Unix socket. CLI commands work.
 - [ ] `sp devices` — list Spotify Connect devices
 - [ ] `sp transfer <device>` — transfer playback
 
+#### 2.2 Tests
+
+- [ ] Each CLI subcommand parses correctly
+- [ ] `sp volume` with no arg prints current volume; with arg sets it
+- [ ] `sp search` requires a query argument
+
 ### 2.3 Auto-start daemon
 
 - [ ] Check for running daemon (socket exists, responds to ping)
 - [ ] If not running and `auto_start = true`, start daemon in background
 - [ ] Wait for socket to become available before sending command
+
+#### 2.1 Tests
+
+- [ ] Client connects to socket and receives response
+- [ ] Client reconnects after broken socket
+- [ ] Connection timeout produces an error (not a hang)
+
+#### 2.3 Tests
+
+- [ ] Auto-start spawns daemon when socket missing and `auto_start = true`
+- [ ] Auto-start skips when daemon already running
 
 ### 2.4 Verify
 

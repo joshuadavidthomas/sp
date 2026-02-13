@@ -377,3 +377,29 @@ impl MusicProvider for SpotifyProvider {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_default_device_name() {
+        let config = SpotifyConfig::default();
+        assert_eq!(config.device_name, "sptui");
+    }
+
+    #[test]
+    fn config_default_no_audio_backend() {
+        let config = SpotifyConfig::default();
+        assert!(config.audio_backend.is_none());
+    }
+
+    #[test]
+    fn config_default_bitrate() {
+        let config = SpotifyConfig::default();
+        assert!(matches!(
+            config.bitrate,
+            librespot::playback::config::Bitrate::Bitrate160
+        ));
+    }
+}

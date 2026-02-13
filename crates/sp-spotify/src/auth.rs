@@ -182,3 +182,63 @@ fn ensure_dir(path: &Path) -> Result<(), SpotifyError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_auth(dir: &std::path::Path) -> SpotifyAuth {
+        SpotifyAuth::new("test-client-id".to_string(), dir.to_path_buf())
+    }
+
+    #[test]
+    fn refresh_token_returns_none_when_file_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = test_auth(dir.path());
+        assert!(auth.refresh_token().is_none());
+    }
+
+    #[test]
+    fn refresh_token_reads_from_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let token_path = dir.path().join("refresh_token");
+        std::fs::write(&token_path, "my-refresh-token").unwrap();
+
+        let auth = test_auth(dir.path());
+        assert_eq!(auth.refresh_token().unwrap(), "my-refresh-token");
+    }
+
+    #[test]
+    fn logout_removes_existing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let creds_path = dir.path().join("credentials.json");
+        let token_path = dir.path().join("refresh_token");
+
+        std::fs::write(&creds_path, r#"{"username":"test"}"#).unwrap();
+        std::fs::write(&token_path, "some-token").unwrap();
+
+        assert!(creds_path.exists());
+        assert!(token_path.exists());
+
+        let auth = test_auth(dir.path());
+        auth.logout().unwrap();
+
+        assert!(!creds_path.exists());
+        assert!(!token_path.exists());
+    }
+
+    #[test]
+    fn logout_succeeds_when_files_dont_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = test_auth(dir.path());
+        // Should not error even though no files exist
+        auth.logout().unwrap();
+    }
+
+    #[test]
+    fn username_returns_none_when_no_cached_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = test_auth(dir.path());
+        assert!(auth.username().is_none());
+    }
+}
