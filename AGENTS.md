@@ -34,15 +34,18 @@ sptui/
 ├── .editorconfig
 ├── crates/
 │   ├── sp/                 # Binary — TUI client + CLI subcommands
-│   ├── sp-daemon/          # Library — daemon runtime logic
+│   ├── sp-daemon/          # Library — daemon runtime, wires providers together
 │   ├── sp-tui/             # TUI layer — views, keybindings, layout
 │   ├── sp-client/          # Client library — connects to daemon over Unix socket
 │   ├── sp-server/          # Server library — socket listener, request dispatch
 │   ├── sp-protocol/        # Shared protocol — messages, events, serialization
-│   ├── sp-playback/        # Playback engine — librespot integration
-│   ├── sp-api/             # Spotify Web API client — auth, search, library
-│   └── sp-core/            # Shared types — track, album, artist, playlist models
+│   ├── sp-core/            # Shared types — track, album, artist, playlist models
+│   └── sp-spotify/         # Spotify provider — librespot + rspotify, auth, playback
 ```
+
+### Provider Boundary
+
+All provider-specific code (Spotify, future Plex/Jellyfin/local) lives in its own crate. The generic crates (sp-core, sp-protocol, sp-client, sp-server, sp-tui, sp-daemon) never import provider crates directly. sp-core defines provider traits; provider crates implement them.
 
 ### Dependency Layers
 
@@ -51,15 +54,14 @@ Foundation (no internal deps):
   sp-core, sp-protocol
 
 Domain (foundation deps only):
-  sp-playback  → sp-core
-  sp-api       → sp-core
+  sp-spotify   → sp-core
   sp-client    → sp-core, sp-protocol
   sp-server    → sp-core, sp-protocol
 
 Application:
   sp-tui       → sp-core, sp-client
-  sp-daemon    → sp-core, sp-server, sp-playback, sp-api
-  sp           → sp-core, sp-client, sp-tui, sp-daemon
+  sp-daemon    → sp-core, sp-server, sp-spotify
+  sp           → sp-core, sp-client, sp-tui, sp-daemon, sp-spotify
 ```
 
 ## Workspace and Crate Conventions

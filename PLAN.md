@@ -15,23 +15,11 @@ TUI framework with Elm/Bubbletea architecture.
 - **Inline mode**: First-class support via `ScreenMode::Inline { ui_height }` — exactly what we want
 - **Decision**: Use `ftui = "0.1"` from crates.io. If we hit missing sub-crate issues, fall back to git dep.
 
-### asupersync
-
-Async runtime with structured concurrency.
-
-- **crates.io**: Not published
-- **GitHub**: https://github.com/Dicklesworthstone/asupersync
-- **Key features**: Region-owned tasks, cancel-correct protocols, channels, structured concurrency
-- **API**: Uses `Cx` context handle, `Outcome` four-valued result type, `Scope` for structured spawning
-- **Decision**: Git dependency required. Evaluate whether we actually need this or if tokio is simpler for our use case. The daemon needs async for socket I/O + playback events — tokio is battle-tested and librespot already uses tokio internally.
-
-> **Open question**: Do we use asupersync as spec'd, or switch to tokio? librespot and rspotify both depend on tokio already. Adding asupersync means two async runtimes or bridging between them. Recommend revisiting this before Phase 1.
-
 ### librespot
 
-Spotify Connect protocol and audio playback.
+Spotify Connect protocol and audio playback. Used by sp-spotify.
 
-- **crates.io**: v0.8.0 (spec had 0.6 — updated)
+- **crates.io**: v0.8.0
 - **Sub-crates**:
   - `librespot-core` — session, authentication, Mercury protocol
   - `librespot-playback` — audio decoding, backend selection
@@ -42,17 +30,17 @@ Spotify Connect protocol and audio playback.
   - `pulseaudio-backend` — PulseAudio via libpulse bindings
   - `alsa-backend` — direct ALSA
   - `gstreamer-backend`, `jackaudio-backend`, `portaudio-backend`, `sdl-backend`
-- **Decision**: Use `librespot = "0.8"`. Enable `pulseaudio-backend` as default for Linux, keep `rodio-backend` and `alsa-backend` as feature flags on sp-playback.
+- **Decision**: Use `librespot = "0.8"`. Enable `pulseaudio-backend` as default for Linux, keep `rodio-backend` and `alsa-backend` as feature flags on sp-spotify.
 
 ### rspotify
 
-Spotify Web API client.
+Spotify Web API client. Used by sp-spotify.
 
-- **crates.io**: v0.15.3 (spec had 0.13 — updated)
+- **crates.io**: v0.15.3
 - **HTTP backends**:
   - `client-reqwest` (default, async) — pulls in tokio
   - `client-ureq` (sync) — no async runtime needed
-- **Decision**: Use `rspotify = { version = "0.15", features = ["client-ureq"] }` for sync API calls in the daemon. If we switch to tokio, reconsider `client-reqwest`.
+- **Decision**: Use `rspotify = "0.15"` with the default `client-reqwest` feature (async, tokio-native).
 
 ### Other dependencies
 
@@ -64,10 +52,10 @@ Spotify Web API client.
 | `serde_json` | 1.0 | JSON for protocol messages |
 | `thiserror` | 2.0 | Error types for library crates |
 | `anyhow` | 1.0 | Error handling for the binary crate |
+| `tokio` | 1.0 | Async runtime (librespot and rspotify are both tokio-native), `full` features |
 | `toml` | 0.9 | Config file parsing |
 | `tracing` | 0.1 | Logging |
 | `tracing-subscriber` | 0.3 | Log output, `env-filter` + `fmt` features |
-| `tokio` | 1.0 | Async runtime (if we drop asupersync) |
 
 ## Phase 0: Project scaffolding
 
@@ -81,17 +69,21 @@ Set up the workspace so `cargo check --workspace` passes with empty crates.
 
 ### 0.2 Crate stubs
 
-Create each crate directory with `Cargo.toml` and minimal `src/lib.rs` or `src/main.rs`:
+Create each crate directory with `Cargo.toml` and minimal `src/lib.rs` or `src/main.rs`. Each crate lists only the deps it directly uses per the dependency layers:
 
-- [ ] `crates/sp-core/` — `lib.rs`
-- [ ] `crates/sp-protocol/` — `lib.rs`
-- [ ] `crates/sp-playback/` — `lib.rs`
-- [ ] `crates/sp-api/` — `lib.rs`
-- [ ] `crates/sp-client/` — `lib.rs`
-- [ ] `crates/sp-server/` — `lib.rs`
-- [ ] `crates/sp-tui/` — `lib.rs`
-- [ ] `crates/sp-daemon/` — `lib.rs`
-- [ ] `crates/sp/` — `main.rs`
+Foundation:
+- [ ] `crates/sp-core/` — `lib.rs` — deps: serde, serde_json
+- [ ] `crates/sp-protocol/` — `lib.rs` — deps: serde, serde_json, thiserror
+
+Domain:
+- [ ] `crates/sp-spotify/` — `lib.rs` — deps: sp-core, librespot, rspotify, tokio, tracing, thiserror
+- [ ] `crates/sp-client/` — `lib.rs` — deps: sp-core, sp-protocol, tokio, thiserror, tracing
+- [ ] `crates/sp-server/` — `lib.rs` — deps: sp-core, sp-protocol, tokio, thiserror, tracing
+
+Application:
+- [ ] `crates/sp-tui/` — `lib.rs` — deps: sp-core, sp-client, ftui, thiserror
+- [ ] `crates/sp-daemon/` — `lib.rs` — deps: sp-core, sp-server, sp-spotify, tokio, tracing, thiserror
+- [ ] `crates/sp/` — `main.rs` — deps: sp-core, sp-client, sp-tui, sp-daemon, sp-spotify, anyhow, clap, dirs, tokio, tracing, tracing-subscriber
 
 ### 0.3 Config files
 
@@ -112,6 +104,9 @@ Get the daemon running, authenticated with Spotify, playing audio, and visible a
 
 ### 1.1 sp-core
 
+Provider-agnostic types. Use our own opaque IDs, not Spotify URIs. Provider crates map at the boundary.
+
+- [ ] `TrackId`, `AlbumId`, `ArtistId`, `PlaylistId` — opaque ID newtypes
 - [ ] `Track` — id, name, artists, album, duration
 - [ ] `Album` — id, name, artists, images
 - [ ] `Artist` — id, name
@@ -119,6 +114,7 @@ Get the daemon running, authenticated with Spotify, playing audio, and visible a
 - [ ] `PlayState` — current track, playing/paused, progress, shuffle, repeat mode, volume
 - [ ] `DeviceInfo` — id, name, type, active
 - [ ] `RepeatMode` enum — Off, Track, Context
+- [ ] Provider traits — `MusicProvider`, `PlaybackProvider`, `AuthProvider` (sp-spotify implements these)
 - [ ] Serde derives on all types
 
 ### 1.2 sp-protocol
@@ -130,24 +126,49 @@ Get the daemon running, authenticated with Spotify, playing audio, and visible a
 - [ ] Serialization/deserialization with serde_json
 - [ ] Newline-delimited message format for the socket
 
-### 1.3 sp-api
+### 1.3 sp-spotify
 
-- [ ] OAuth PKCE flow — open browser, receive callback, exchange code for tokens
-- [ ] Token storage — read/write `$XDG_DATA_HOME/sp/credentials.json`
-- [ ] Token refresh on expiry
-- [ ] Wrapper around `rspotify` client with auth lifecycle
-- [ ] Basic API calls — get current playback, search, get library
+All Spotify-specific code in one crate. Implements provider traits from sp-core.
 
-### 1.4 sp-playback
+Authentication (single OAuth PKCE flow feeds both librespot and rspotify):
 
-- [ ] librespot session initialization with stored credentials
+```
+sp auth login
+  │
+  1. OAuth PKCE flow (browser opens, user authorizes, redirect captured)
+  │   - One Spotify Developer app, one client_id
+  │   - Scopes: user-modify-playback-state, user-read-playback-state,
+  │     user-read-currently-playing, user-library-read, user-library-modify,
+  │     playlist-read-private, playlist-read-collaborative
+  │
+  2. rspotify: AuthCodePkceSpotify receives the token
+  │   - Uses it for Web API calls (search, library, playlists)
+  │   - Auto-refreshes via refresh_token
+  │   - Token cached to $XDG_DATA_HOME/sp/spotify/token_cache.json
+  │
+  3. librespot: Credentials::with_access_token(token)
+      - Session::connect() → server returns stored_credentials
+      - Stored credentials cached to $XDG_DATA_HOME/sp/spotify/credentials.json
+      - Future launches use cached credentials directly (no OAuth needed)
+```
+
+Quirk: librespot does an extra reconnection on first OAuth token auth (legacy keymaster issue). Transparent after first login — cached stored credentials are used directly.
+
+- [ ] Register Spotify Developer app, document client_id setup
+- [ ] OAuth PKCE flow — browser open, localhost callback, code exchange
+- [ ] Store OAuth token (access + refresh) for rspotify
+- [ ] Pass access token to librespot, cache resulting stored credentials
+- [ ] `sp auth login` / `sp auth logout` / `sp auth whoami`
+- [ ] Token refresh — rspotify auto-refreshes; librespot uses cached stored credentials
+- [ ] librespot session initialization with cached stored credentials
 - [ ] Spotify Connect device registration (device name from config)
 - [ ] Audio backend selection — PulseAudio default, ALSA and rodio as options
 - [ ] Play/pause/next/prev control
 - [ ] Volume control (software mixing)
 - [ ] Connect event handling — external clients controlling playback
+- [ ] Web API wrapper — get current playback, search, get library
 
-### 1.5 sp-server
+### 1.4 sp-server
 
 - [ ] Unix socket listener at `$XDG_RUNTIME_DIR/sp.sock`
 - [ ] Accept multiple concurrent client connections
@@ -156,21 +177,21 @@ Get the daemon running, authenticated with Spotify, playing audio, and visible a
 - [ ] Push events to subscribed clients
 - [ ] PID file management at `$XDG_RUNTIME_DIR/sp.pid`
 
-### 1.6 sp-daemon
+### 1.5 sp-daemon
 
-- [ ] Daemon runtime — wires together sp-server, sp-playback, sp-api
+- [ ] Daemon runtime — wires together sp-server and sp-spotify
 - [ ] Startup sequence — auth check, librespot session, socket listener
 - [ ] Graceful shutdown on SIGTERM/SIGINT
 - [ ] State coordination — playback events propagated to connected clients
 
-### 1.7 sp binary (daemon subcommand)
+### 1.6 sp binary (daemon subcommand)
 
 - [ ] `sp daemon start` — run daemon in foreground
 - [ ] `sp daemon start -d` — fork to background
 - [ ] `sp daemon stop` — send shutdown signal
 - [ ] `sp daemon status` — check PID file and socket
 
-### 1.8 Verify
+### 1.7 Verify
 
 - [ ] Daemon starts and listens on socket
 - [ ] Appears as a Spotify Connect device
@@ -223,20 +244,27 @@ The TUI connects to the daemon and displays playback state. All interaction goes
 - [ ] Message types — daemon events, user input, internal UI events
 - [ ] Command types — send requests to daemon, subscribe to events
 
-### 3.2 Daemon event wiring
+### 3.2 ftui + tokio bridge
+
+ftui has its own synchronous event loop (Elm architecture). sp-client is async (tokio). These need to be bridged:
+
+- [ ] Determine integration pattern — `Cmd::perform` with async futures, or tokio runtime on background thread with channels into ftui messages
+- [ ] Prototype the bridge and verify events flow without blocking the UI loop
+
+### 3.3 Daemon event wiring
 
 - [ ] sp-client event stream mapped into ftui messages
 - [ ] StateChanged → update playback display
 - [ ] Progress → update progress bar
 
-### 3.3 Now Playing view
+### 3.4 Now Playing view
 
 - [ ] Track title, artist, album
 - [ ] Progress bar with elapsed / total time
 - [ ] Playback state indicators — playing/paused, shuffle, repeat mode
 - [ ] Volume indicator
 
-### 3.4 Keyboard controls
+### 3.5 Keyboard controls
 
 - [ ] Space — play/pause
 - [ ] n / p — next / prev
@@ -246,12 +274,12 @@ The TUI connects to the daemon and displays playback state. All interaction goes
 - [ ] q — quit TUI (daemon keeps running)
 - [ ] All commands go through sp-client, not direct API/playback calls
 
-### 3.5 Screen modes
+### 3.6 Screen modes
 
 - [ ] Inline mode (default) — fixed region, preserves scrollback
 - [ ] `sp --fullscreen` flag — alt-screen mode
 
-### 3.6 Verify
+### 3.7 Verify
 
 - [ ] `sp` opens TUI, shows what's playing
 - [ ] Controls work — play/pause, skip, volume

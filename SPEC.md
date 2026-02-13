@@ -1,12 +1,12 @@
-# sp
+# sp (sound player)
 
-A personal Spotify TUI client for Linux. Optimized for feel, not features.
+A personal music TUI client for Linux. Spotify first, provider-agnostic by design. Optimized for feel, not features.
 
 ## Goals
 
 - Fast to launch, fast to type (`sp`)
 - UX that feels right — layout, navigation, and keybindings are mine to own
-- Always-on daemon handles playback, state, and Spotify Connect
+- Always-on daemon handles playback, state, and provider integration
 - TUI is a thin client that attaches/detaches without interrupting music
 - CLI commands are another thin client for scripting and quick control
 - Inline terminal mode preferred (scrollback-friendly, no alt-screen hijack)
@@ -28,14 +28,12 @@ The daemon (`sp daemon`) is the single source of truth. It runs in the backgroun
                     ┌──────────────────────────────────────┐
                     │           sp daemon (daemon)           │
                     │                                      │
-                    │  ┌────────────┐  ┌────────────────┐  │
-                    │  │ sp-playback│  │    sp-api      │  │
-                    │  │            │  │                │  │
-                    │  │ librespot  │  │  Web API       │  │
-                    │  │ audio out  │  │  auth          │  │
-                    │  │ Connect    │  │  search        │  │
-                    │  │ device     │  │  library       │  │
-                    │  └────────────┘  └────────────────┘  │
+                    │  ┌────────────────────────────────┐  │
+                    │  │          sp-spotify            │  │
+                    │  │                                │  │
+                    │  │  librespot (Connect, playback) │  │
+                    │  │  rspotify (Web API, auth)      │  │
+                    │  └────────────────────────────────┘  │
                     │                                      │
                     │  ┌────────────────────────────────┐  │
                     │  │          sp-server             │  │
@@ -65,7 +63,7 @@ The daemon (`sp daemon`) is the single source of truth. It runs in the backgroun
 
 - **Attach/detach**: Open the TUI, close it, open it again — music never stops.
 - **Multiple clients**: TUI in one terminal, `sp next` from another, phone controlling via Connect — all see the same state.
-- **Clean separation**: The TUI never touches librespot or the Spotify API directly. It's purely a view.
+- **Clean separation**: The TUI never touches providers directly. It's purely a view.
 - **Daemon lifecycle**: Start once (systemd, login script, manually), forget about it.
 
 ### Crate Structure
@@ -77,33 +75,33 @@ sptui/
 ├── .rustfmt.toml
 ├── .editorconfig
 ├── crates/
-│   ├── sp/                 # Binary crate — TUI client + CLI subcommands
-│   ├── sp-daemon/          # Library crate — daemon runtime logic
+│   ├── sp/                 # Binary — TUI client + CLI subcommands
+│   ├── sp-daemon/          # Library — daemon runtime, wires providers together
 │   ├── sp-tui/             # TUI layer — views, keybindings, layout
 │   ├── sp-client/          # Client library — connects to daemon over Unix socket
 │   ├── sp-server/          # Server library — socket listener, request dispatch
 │   ├── sp-protocol/        # Shared protocol — messages, events, serialization
-│   ├── sp-playback/        # Playback engine — librespot integration, audio backends
-│   ├── sp-api/             # Spotify Web API client — auth, search, library, playlists
-│   └── sp-core/            # Shared types — track, album, artist, playlist models
+│   ├── sp-core/            # Shared types — track, album, artist, playlist models
+│   └── sp-spotify/         # Spotify provider — librespot + rspotify, auth, playback
 ```
+
+Provider-agnostic crates (sp-core, sp-protocol, sp-client, sp-server, sp-tui, sp-daemon, sp) never import Spotify-specific types. All Spotify code lives in sp-spotify. Adding a new provider (Plex, Jellyfin, local files) means adding a new crate — nothing else changes.
 
 ### Dependency Layers
 
 ```
 Foundation (no internal deps):
-  sp-core          — shared types
+  sp-core          — shared types (provider-agnostic)
   sp-protocol      — message types, serialization
 
 Domain (foundation deps only):
-  sp-playback      — depends on: sp-core
-  sp-api           — depends on: sp-core
+  sp-spotify       — depends on: sp-core
   sp-client        — depends on: sp-core, sp-protocol
   sp-server        — depends on: sp-core, sp-protocol
 
 Application:
   sp-tui           — depends on: sp-core, sp-client
-  sp-daemon        — depends on: sp-core, sp-server, sp-playback, sp-api
+  sp-daemon        — depends on: sp-core, sp-server, sp-spotify
   sp               — depends on: sp-core, sp-client, sp-tui, sp-daemon
 ```
 
@@ -159,7 +157,7 @@ Auto-start behavior: When `sp` (TUI or CLI) can't find a running daemon, it star
 | Crate | Purpose |
 |-------|---------|
 | `ftui` | TUI framework (layout, widgets, runtime, rendering) |
-| `asupersync` | Async runtime (structured concurrency, channels, timers) |
+| `tokio` | Async runtime |
 | `librespot` | Spotify Connect protocol, audio decoding, playback |
 | `rspotify` | Spotify Web API client (search, library, playlists, auth) |
 | `serde` / `serde_json` | Serialization for protocol, config, API responses, cache |
@@ -167,7 +165,7 @@ Auto-start behavior: When `sp` (TUI or CLI) can't find a running daemon, it star
 | `dirs` | XDG directory resolution |
 | `clap` | CLI argument parsing |
 
-`ftui` and `asupersync` may not be fully published on crates.io — use git dependencies.
+`ftui` may not be fully published on crates.io — use git dependency if needed.
 
 ## Workspace Conventions
 
@@ -184,27 +182,27 @@ default-members = ["crates/sp"]
 [workspace.dependencies]
 # Internal crates (alphabetical)
 sp = { path = "crates/sp" }
-sp-api = { path = "crates/sp-api" }
 sp-client = { path = "crates/sp-client" }
 sp-core = { path = "crates/sp-core" }
 sp-daemon = { path = "crates/sp-daemon" }
-sp-playback = { path = "crates/sp-playback" }
 sp-protocol = { path = "crates/sp-protocol" }
 sp-server = { path = "crates/sp-server" }
+sp-spotify = { path = "crates/sp-spotify" }
 sp-tui = { path = "crates/sp-tui" }
 
 # Core pinned dependencies
 ftui = "0.1"
-asupersync = { git = "https://github.com/Dicklesworthstone/asupersync.git" }
 librespot = "0.8"
 
 # External dependencies (alphabetical)
+anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 dirs = "6.0"
-rspotify = { version = "0.15", features = ["client-ureq"] }
+rspotify = "0.15"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
+tokio = { version = "1.0", features = ["full"] }
 toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
@@ -249,6 +247,7 @@ edition = "2021"
 sp-client = { workspace = true }
 sp-core = { workspace = true }
 sp-daemon = { workspace = true }
+sp-spotify = { workspace = true }
 sp-tui = { workspace = true }
 
 clap = { workspace = true }
@@ -359,13 +358,24 @@ progress_bar = "#1DB954"
 progress_bg = "#333333"
 ```
 
-## Playback Engine (sp-playback)
+## Spotify Provider (sp-spotify)
 
-Lives in the daemon only. No client ever touches this directly.
+All Spotify-specific code lives here. The daemon and clients never import this crate's internals — they interact through traits defined in sp-core.
 
-### librespot Integration
+### Authentication
 
-Wraps `librespot` to provide:
+Single OAuth PKCE flow feeds both rspotify (Web API) and librespot (Connect/playback). Managed via `sp auth` subcommands.
+
+1. `sp auth login` opens browser for Spotify authorization (OAuth PKCE, no client secret)
+2. Localhost callback captures auth code
+3. Exchanges for access + refresh tokens
+4. rspotify uses the OAuth token for Web API calls (cached to `$XDG_DATA_HOME/sp/spotify/token_cache.json`)
+5. librespot receives the same access token via `Credentials::with_access_token()`, establishes a session, and caches stored credentials (`$XDG_DATA_HOME/sp/spotify/credentials.json`)
+6. Future launches: rspotify auto-refreshes its token, librespot uses cached stored credentials directly
+7. `sp auth logout` clears all cached tokens and credentials
+8. `sp auth whoami` shows logged-in user and credential state
+
+### Playback (librespot)
 
 - Spotify Connect device registration (appears in Spotify apps)
 - Audio decoding and playback
@@ -383,21 +393,7 @@ The daemon registers as a Spotify Connect device. This means:
 - Playback state syncs across clients
 - Connect events (play, pause, track change from external client) are pushed to all connected TUI/CLI clients
 
-## API Layer (sp-api)
-
-Lives in the daemon only. Clients request data through the protocol; they never hit the Spotify API directly.
-
-### Authentication
-
-Uses `rspotify` for OAuth PKCE flow:
-
-1. First run: opens browser for Spotify authorization
-2. Receives callback with auth code
-3. Exchanges for access + refresh tokens
-4. Tokens cached in `$XDG_DATA_HOME/sp/credentials.json`
-5. Auto-refresh on expiry
-
-### API Surface
+### Web API (rspotify)
 
 | Feature | Endpoint Group |
 |---------|---------------|
@@ -446,7 +442,9 @@ $XDG_CONFIG_HOME/sp/
 └── config.toml
 
 $XDG_DATA_HOME/sp/
-├── credentials.json        # OAuth tokens
+├── spotify/
+│   ├── token_cache.json    # rspotify OAuth token (access + refresh)
+│   └── credentials.json    # librespot stored credentials
 └── cache/                  # Library cache
 
 $XDG_CACHE_HOME/sp/
@@ -462,6 +460,10 @@ $XDG_RUNTIME_DIR/
 ```
 sp                          # Launch TUI (auto-starts daemon if needed)
 sp --fullscreen             # Launch TUI in alt-screen mode
+
+sp auth login               # Authenticate with Spotify (opens browser)
+sp auth logout              # Clear cached tokens and credentials
+sp auth whoami              # Show logged-in user and credential state
 
 sp daemon start             # Start daemon (foreground)
 sp daemon start -d          # Start daemon (background)
@@ -487,8 +489,7 @@ All commands except `daemon start` connect to the running daemon. If no daemon i
 
 - [ ] Project scaffolding (workspace, crates, dependencies)
 - [ ] `sp-core` types (Track, Album, Artist, Playlist, PlayState)
-- [ ] `sp-api` — OAuth flow, token storage, basic API calls
-- [ ] `sp-playback` — librespot session, Connect device, audio output
+- [ ] `sp-spotify` — auth (OAuth PKCE), rspotify wrapper, librespot session, Connect device
 - [ ] `sp-protocol` — message types, serialization
 - [ ] `sp-server` — Unix socket listener, request dispatch
 - [ ] `sp daemon` subcommand — starts daemon, plays music
