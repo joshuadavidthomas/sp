@@ -194,14 +194,14 @@ sp-server = { path = "crates/sp-server" }
 sp-tui = { path = "crates/sp-tui" }
 
 # Core pinned dependencies
-ftui = { git = "https://github.com/Dicklesworthstone/frankentui.git" }
+ftui = "0.1"
 asupersync = { git = "https://github.com/Dicklesworthstone/asupersync.git" }
-librespot = "0.6"
+librespot = "0.8"
 
 # External dependencies (alphabetical)
 clap = { version = "4.5", features = ["derive"] }
 dirs = "6.0"
-rspotify = { version = "0.13", features = ["client-ureq"] }
+rspotify = { version = "0.15", features = ["client-ureq"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
