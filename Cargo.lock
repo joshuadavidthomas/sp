@@ -3222,6 +3222,7 @@ version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sp-core",
  "thiserror 2.0.18",
 ]
 
