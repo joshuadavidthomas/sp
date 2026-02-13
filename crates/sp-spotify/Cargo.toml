@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 sp-core = { workspace = true }
 
+chrono = { workspace = true }
 librespot = { workspace = true }
 rspotify = { workspace = true }
 thiserror = { workspace = true }
