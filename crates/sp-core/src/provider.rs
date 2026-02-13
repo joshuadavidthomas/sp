@@ -1,9 +1,12 @@
 use std::future::Future;
 
+use crate::DeviceId;
 use crate::DeviceInfo;
 use crate::PlayState;
 use crate::RepeatMode;
+use crate::ShuffleState;
 use crate::Track;
+use crate::Volume;
 
 /// Authentication status returned by [`AuthProvider::status`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,12 +36,18 @@ pub trait PlaybackProvider: Send + Sync {
         &self,
         position: std::time::Duration,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
-    fn set_volume(&self, volume: u8) -> impl Future<Output = Result<(), Self::Error>> + Send;
-    fn set_shuffle(&self, shuffle: bool) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    fn set_volume(&self, volume: Volume) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    fn set_shuffle(
+        &self,
+        shuffle: ShuffleState,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
     fn set_repeat(&self, mode: RepeatMode) -> impl Future<Output = Result<(), Self::Error>> + Send;
     fn state(&self) -> impl Future<Output = Result<PlayState, Self::Error>> + Send;
     fn devices(&self) -> impl Future<Output = Result<Vec<DeviceInfo>, Self::Error>> + Send;
-    fn transfer(&self, device_id: &str) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    fn transfer(
+        &self,
+        device_id: &DeviceId,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }
 
 /// Browses and searches a music library.

@@ -1,12 +1,16 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::MusicProvider;
 use sp_core::PlayState;
 use sp_core::PlaybackProvider;
+use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::ShuffleState;
 use sp_core::Track;
+use sp_core::Volume;
 
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
@@ -29,11 +33,11 @@ impl MockProvider {
         Self {
             state: Mutex::new(PlayState {
                 track: None,
-                playing: false,
+                status: PlaybackStatus::Paused,
                 progress: Duration::ZERO,
-                shuffle: false,
+                shuffle: ShuffleState::Off,
                 repeat: RepeatMode::Off,
-                volume: 50,
+                volume: Volume::new(50),
             }),
             devices: Mutex::new(vec![]),
             tracks: Mutex::new(vec![]),
@@ -60,13 +64,13 @@ impl PlaybackProvider for MockProvider {
 
     async fn play(&self) -> Result<(), Self::Error> {
         self.check_fail()?;
-        self.state.lock().unwrap().playing = true;
+        self.state.lock().unwrap().status = PlaybackStatus::Playing;
         Ok(())
     }
 
     async fn pause(&self) -> Result<(), Self::Error> {
         self.check_fail()?;
-        self.state.lock().unwrap().playing = false;
+        self.state.lock().unwrap().status = PlaybackStatus::Paused;
         Ok(())
     }
 
@@ -86,13 +90,13 @@ impl PlaybackProvider for MockProvider {
         Ok(())
     }
 
-    async fn set_volume(&self, volume: u8) -> Result<(), Self::Error> {
+    async fn set_volume(&self, volume: Volume) -> Result<(), Self::Error> {
         self.check_fail()?;
         self.state.lock().unwrap().volume = volume;
         Ok(())
     }
 
-    async fn set_shuffle(&self, shuffle: bool) -> Result<(), Self::Error> {
+    async fn set_shuffle(&self, shuffle: ShuffleState) -> Result<(), Self::Error> {
         self.check_fail()?;
         self.state.lock().unwrap().shuffle = shuffle;
         Ok(())
@@ -114,7 +118,7 @@ impl PlaybackProvider for MockProvider {
         Ok(self.devices.lock().unwrap().clone())
     }
 
-    async fn transfer(&self, _device_id: &str) -> Result<(), Self::Error> {
+    async fn transfer(&self, _device_id: &DeviceId) -> Result<(), Self::Error> {
         self.check_fail()?;
         Ok(())
     }

@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde::Serialize;
+use sp_core::DeviceId;
 use sp_core::RepeatMode;
+use sp_core::ShuffleState;
+use sp_core::Volume;
 
 /// Client-to-daemon commands.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -15,12 +18,12 @@ pub enum Request {
     Next,
     Previous,
     Seek { position: Duration },
-    SetVolume { volume: u8 },
-    SetShuffle { shuffle: bool },
+    SetVolume { volume: Volume },
+    SetShuffle { shuffle: ShuffleState },
     SetRepeat { mode: RepeatMode },
     GetState,
     GetDevices,
-    Transfer { device_id: String },
+    Transfer { device_id: DeviceId },
     Search { query: String },
     GetQueue,
 }
@@ -61,7 +64,9 @@ mod tests {
 
     #[test]
     fn set_volume_serde_roundtrip() {
-        let req = Request::SetVolume { volume: 80 };
+        let req = Request::SetVolume {
+            volume: Volume::new(80),
+        };
         let json = serde_json::to_string(&req).unwrap();
         let parsed: Request = serde_json::from_str(&json).unwrap();
         assert_eq!(req, parsed);
@@ -69,7 +74,9 @@ mod tests {
 
     #[test]
     fn set_shuffle_serde_roundtrip() {
-        let req = Request::SetShuffle { shuffle: true };
+        let req = Request::SetShuffle {
+            shuffle: ShuffleState::On,
+        };
         let json = serde_json::to_string(&req).unwrap();
         let parsed: Request = serde_json::from_str(&json).unwrap();
         assert_eq!(req, parsed);
@@ -88,7 +95,7 @@ mod tests {
     #[test]
     fn transfer_serde_roundtrip() {
         let req = Request::Transfer {
-            device_id: "device-abc".to_string(),
+            device_id: DeviceId::new("device-abc".to_string()),
         };
         let json = serde_json::to_string(&req).unwrap();
         let parsed: Request = serde_json::from_str(&json).unwrap();
@@ -128,7 +135,12 @@ mod tests {
     fn known_json_set_volume() {
         let json = r#"{"method":"SetVolume","params":{"volume":50}}"#;
         let parsed: Request = serde_json::from_str(json).unwrap();
-        assert_eq!(parsed, Request::SetVolume { volume: 50 });
+        assert_eq!(
+            parsed,
+            Request::SetVolume {
+                volume: Volume::new(50)
+            }
+        );
     }
 
     #[test]

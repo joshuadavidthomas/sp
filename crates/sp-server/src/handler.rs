@@ -28,7 +28,7 @@ where
                 Ok(s) => s,
                 Err(e) => return playback_failed(e),
             };
-            let result = if state.playing {
+            let result = if state.status.is_playing() {
                 provider.pause().await
             } else {
                 provider.play().await
@@ -112,7 +112,11 @@ fn internal_error(e: impl std::fmt::Display) -> Response {
 mod tests {
     use std::time::Duration;
 
+    use sp_core::DeviceId;
+    use sp_core::PlaybackStatus;
     use sp_core::RepeatMode;
+    use sp_core::ShuffleState;
+    use sp_core::Volume;
     use sp_protocol::ResponseError;
 
     use super::*;
@@ -130,37 +134,52 @@ mod tests {
         let provider = MockProvider::new();
         let resp = handle_request(&Request::Play, &provider).await;
         assert_eq!(resp, Response::Ok);
-        assert!(provider.state.lock().unwrap().playing);
+        assert_eq!(
+            provider.state.lock().unwrap().status,
+            PlaybackStatus::Playing
+        );
     }
 
     #[tokio::test]
     async fn pause_clears_playing() {
         let provider = MockProvider::new();
-        provider.state.lock().unwrap().playing = true;
+        provider.state.lock().unwrap().status = PlaybackStatus::Playing;
 
         let resp = handle_request(&Request::Pause, &provider).await;
         assert_eq!(resp, Response::Ok);
-        assert!(!provider.state.lock().unwrap().playing);
+        assert_eq!(
+            provider.state.lock().unwrap().status,
+            PlaybackStatus::Paused
+        );
     }
 
     #[tokio::test]
     async fn play_pause_toggles_on() {
         let provider = MockProvider::new();
-        assert!(!provider.state.lock().unwrap().playing);
+        assert_eq!(
+            provider.state.lock().unwrap().status,
+            PlaybackStatus::Paused
+        );
 
         let resp = handle_request(&Request::PlayPause, &provider).await;
         assert_eq!(resp, Response::Ok);
-        assert!(provider.state.lock().unwrap().playing);
+        assert_eq!(
+            provider.state.lock().unwrap().status,
+            PlaybackStatus::Playing
+        );
     }
 
     #[tokio::test]
     async fn play_pause_toggles_off() {
         let provider = MockProvider::new();
-        provider.state.lock().unwrap().playing = true;
+        provider.state.lock().unwrap().status = PlaybackStatus::Playing;
 
         let resp = handle_request(&Request::PlayPause, &provider).await;
         assert_eq!(resp, Response::Ok);
-        assert!(!provider.state.lock().unwrap().playing);
+        assert_eq!(
+            provider.state.lock().unwrap().status,
+            PlaybackStatus::Paused
+        );
     }
 
     #[tokio::test]
@@ -190,17 +209,29 @@ mod tests {
     #[tokio::test]
     async fn set_volume_updates_volume() {
         let provider = MockProvider::new();
-        let resp = handle_request(&Request::SetVolume { volume: 75 }, &provider).await;
+        let resp = handle_request(
+            &Request::SetVolume {
+                volume: Volume::new(75),
+            },
+            &provider,
+        )
+        .await;
         assert_eq!(resp, Response::Ok);
-        assert_eq!(provider.state.lock().unwrap().volume, 75);
+        assert_eq!(provider.state.lock().unwrap().volume, Volume::new(75));
     }
 
     #[tokio::test]
     async fn set_shuffle_updates_shuffle() {
         let provider = MockProvider::new();
-        let resp = handle_request(&Request::SetShuffle { shuffle: true }, &provider).await;
+        let resp = handle_request(
+            &Request::SetShuffle {
+                shuffle: ShuffleState::On,
+            },
+            &provider,
+        )
+        .await;
         assert_eq!(resp, Response::Ok);
-        assert!(provider.state.lock().unwrap().shuffle);
+        assert_eq!(provider.state.lock().unwrap().shuffle, ShuffleState::On);
     }
 
     #[tokio::test]
@@ -220,11 +251,11 @@ mod tests {
     #[tokio::test]
     async fn get_state_returns_state() {
         let provider = MockProvider::new();
-        provider.state.lock().unwrap().volume = 42;
+        provider.state.lock().unwrap().volume = Volume::new(42);
 
         let resp = handle_request(&Request::GetState, &provider).await;
         match resp {
-            Response::State(state) => assert_eq!(state.volume, 42),
+            Response::State(state) => assert_eq!(state.volume, Volume::new(42)),
             other => panic!("expected State, got {other:?}"),
         }
     }
@@ -241,7 +272,7 @@ mod tests {
         let provider = MockProvider::new();
         let resp = handle_request(
             &Request::Transfer {
-                device_id: "dev1".to_string(),
+                device_id: DeviceId::new("dev1".to_string()),
             },
             &provider,
         )

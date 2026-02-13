@@ -9,16 +9,21 @@ use rspotify::model::PlayableItem;
 use rspotify::model::RepeatState;
 use rspotify::model::SimplifiedAlbum;
 use rspotify::model::SimplifiedArtist;
+use sp_core::ActiveState;
 use sp_core::Album;
 use sp_core::AlbumId;
 use sp_core::Artist;
 use sp_core::ArtistId;
+use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::DeviceType;
 use sp_core::PlayState;
+use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::TrackId;
+use sp_core::Volume;
 
 pub(crate) fn convert_full_track(track: &FullTrack) -> Track {
     let id = track.id.as_ref().map_or_else(
@@ -95,29 +100,44 @@ pub(crate) fn convert_play_state(ctx: &CurrentPlaybackContext) -> PlayState {
 
     PlayState {
         track,
-        playing: ctx.is_playing,
+        status: if ctx.is_playing {
+            PlaybackStatus::Playing
+        } else {
+            PlaybackStatus::Paused
+        },
         progress,
-        shuffle: ctx.shuffle_state,
+        shuffle: if ctx.shuffle_state {
+            ShuffleState::On
+        } else {
+            ShuffleState::Off
+        },
         repeat: convert_repeat_state(ctx.repeat_state),
-        volume: ctx
-            .device
-            .volume_percent
-            .and_then(|v| u8::try_from(v).ok())
-            .unwrap_or(0),
+        volume: Volume::new(
+            ctx.device
+                .volume_percent
+                .and_then(|v| u8::try_from(v).ok())
+                .unwrap_or(0),
+        ),
     }
 }
 
 pub(crate) fn convert_device(device: &Device) -> DeviceInfo {
     DeviceInfo {
-        id: device.id.as_deref().unwrap_or_default().to_string(),
+        id: DeviceId::new(device.id.as_deref().unwrap_or_default().to_string()),
         name: device.name.clone(),
+        // rspotify::model::DeviceType is a foreign enum with many variants
+        // we don't need to distinguish — map the known ones, catch-all the rest.
         device_type: match device._type {
             rspotify::model::DeviceType::Computer => DeviceType::Computer,
             rspotify::model::DeviceType::Smartphone => DeviceType::Smartphone,
             rspotify::model::DeviceType::Speaker => DeviceType::Speaker,
             _ => DeviceType::Other,
         },
-        active: device.is_active,
+        active: if device.is_active {
+            ActiveState::Active
+        } else {
+            ActiveState::Inactive
+        },
     }
 }
 
@@ -218,10 +238,10 @@ mod tests {
         .unwrap();
 
         let info = convert_device(&device);
-        assert_eq!(info.id, "dev-1");
+        assert_eq!(info.id, DeviceId::new("dev-1".to_string()));
         assert_eq!(info.name, "My Laptop");
         assert_eq!(info.device_type, DeviceType::Computer);
-        assert!(info.active);
+        assert_eq!(info.active, ActiveState::Active);
     }
 
     #[test]
@@ -240,7 +260,7 @@ mod tests {
 
         let info = convert_device(&device);
         assert_eq!(info.device_type, DeviceType::Smartphone);
-        assert!(!info.active);
+        assert_eq!(info.active, ActiveState::Inactive);
     }
 
     #[test]
@@ -294,6 +314,6 @@ mod tests {
         .unwrap();
 
         let info = convert_device(&device);
-        assert_eq!(info.id, "");
+        assert_eq!(info.id, DeviceId::new(String::new()));
     }
 }

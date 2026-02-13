@@ -17,18 +17,21 @@ pub enum Event {
 mod tests {
     use std::time::Duration;
 
+    use sp_core::PlaybackStatus;
     use sp_core::RepeatMode;
+    use sp_core::ShuffleState;
+    use sp_core::Volume;
 
     use super::*;
 
     fn sample_play_state() -> PlayState {
         PlayState {
             track: None,
-            playing: false,
+            status: PlaybackStatus::Paused,
             progress: Duration::ZERO,
-            shuffle: false,
+            shuffle: ShuffleState::Off,
             repeat: RepeatMode::Off,
-            volume: 0,
+            volume: Volume::new(0),
         }
     }
 

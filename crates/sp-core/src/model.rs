@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -5,6 +6,7 @@ use serde::Serialize;
 
 use crate::AlbumId;
 use crate::ArtistId;
+use crate::DeviceId;
 use crate::PlaylistId;
 use crate::TrackId;
 
@@ -42,11 +44,62 @@ pub struct Playlist {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayState {
     pub track: Option<Track>,
-    pub playing: bool,
+    pub status: PlaybackStatus,
     pub progress: Duration,
-    pub shuffle: bool,
+    pub shuffle: ShuffleState,
     pub repeat: RepeatMode,
-    pub volume: u8,
+    pub volume: Volume,
+}
+
+/// Whether audio is currently playing or paused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlaybackStatus {
+    Playing,
+    Paused,
+}
+
+impl PlaybackStatus {
+    #[must_use]
+    pub fn is_playing(self) -> bool {
+        self == Self::Playing
+    }
+}
+
+/// Whether shuffle mode is enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShuffleState {
+    Off,
+    On,
+}
+
+impl ShuffleState {
+    #[must_use]
+    pub fn is_on(self) -> bool {
+        self == Self::On
+    }
+}
+
+/// Playback volume, clamped to 0–100.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Volume(u8);
+
+impl Volume {
+    /// Create a volume level. Values above 100 are clamped to 100.
+    #[must_use]
+    pub fn new(raw: u8) -> Self {
+        Self(raw.min(100))
+    }
+
+    #[must_use]
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl fmt::Display for Volume {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}%", self.0)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,10 +111,24 @@ pub enum RepeatMode {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceInfo {
-    pub id: String,
+    pub id: DeviceId,
     pub name: String,
     pub device_type: DeviceType,
-    pub active: bool,
+    pub active: ActiveState,
+}
+
+/// Whether a device is the currently active playback target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActiveState {
+    Active,
+    Inactive,
+}
+
+impl ActiveState {
+    #[must_use]
+    pub fn is_active(self) -> bool {
+        self == Self::Active
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +144,7 @@ mod tests {
     use super::*;
     use crate::AlbumId;
     use crate::ArtistId;
+    use crate::DeviceId;
     use crate::PlaylistId;
     use crate::TrackId;
 
@@ -147,11 +215,11 @@ mod tests {
     fn play_state_with_track_serde_roundtrip() {
         let state = PlayState {
             track: Some(sample_track()),
-            playing: true,
+            status: PlaybackStatus::Playing,
             progress: Duration::from_secs(42),
-            shuffle: false,
+            shuffle: ShuffleState::Off,
             repeat: RepeatMode::Off,
-            volume: 75,
+            volume: Volume::new(75),
         };
         let json = serde_json::to_string(&state).unwrap();
         let parsed: PlayState = serde_json::from_str(&json).unwrap();
@@ -162,11 +230,11 @@ mod tests {
     fn play_state_no_track_serde_roundtrip() {
         let state = PlayState {
             track: None,
-            playing: false,
+            status: PlaybackStatus::Paused,
             progress: Duration::ZERO,
-            shuffle: false,
+            shuffle: ShuffleState::Off,
             repeat: RepeatMode::Off,
-            volume: 0,
+            volume: Volume::new(0),
         };
         let json = serde_json::to_string(&state).unwrap();
         let parsed: PlayState = serde_json::from_str(&json).unwrap();
@@ -176,10 +244,10 @@ mod tests {
     #[test]
     fn device_info_serde_roundtrip() {
         let device = DeviceInfo {
-            id: "device-abc".to_string(),
+            id: DeviceId::new("device-abc".to_string()),
             name: "Living Room Speaker".to_string(),
             device_type: DeviceType::Speaker,
-            active: true,
+            active: ActiveState::Active,
         };
         let json = serde_json::to_string(&device).unwrap();
         let parsed: DeviceInfo = serde_json::from_str(&json).unwrap();
@@ -207,5 +275,82 @@ mod tests {
             let parsed: DeviceType = serde_json::from_str(&json).unwrap();
             assert_eq!(dt, parsed);
         }
+    }
+
+    #[test]
+    fn playback_status_all_variants_serde() {
+        for status in [PlaybackStatus::Playing, PlaybackStatus::Paused] {
+            let json = serde_json::to_string(&status).unwrap();
+            let parsed: PlaybackStatus = serde_json::from_str(&json).unwrap();
+            assert_eq!(status, parsed);
+        }
+    }
+
+    #[test]
+    fn playback_status_is_playing() {
+        assert!(PlaybackStatus::Playing.is_playing());
+        assert!(!PlaybackStatus::Paused.is_playing());
+    }
+
+    #[test]
+    fn shuffle_state_all_variants_serde() {
+        for state in [ShuffleState::Off, ShuffleState::On] {
+            let json = serde_json::to_string(&state).unwrap();
+            let parsed: ShuffleState = serde_json::from_str(&json).unwrap();
+            assert_eq!(state, parsed);
+        }
+    }
+
+    #[test]
+    fn shuffle_state_is_on() {
+        assert!(ShuffleState::On.is_on());
+        assert!(!ShuffleState::Off.is_on());
+    }
+
+    #[test]
+    fn active_state_all_variants_serde() {
+        for state in [ActiveState::Active, ActiveState::Inactive] {
+            let json = serde_json::to_string(&state).unwrap();
+            let parsed: ActiveState = serde_json::from_str(&json).unwrap();
+            assert_eq!(state, parsed);
+        }
+    }
+
+    #[test]
+    fn active_state_is_active() {
+        assert!(ActiveState::Active.is_active());
+        assert!(!ActiveState::Inactive.is_active());
+    }
+
+    #[test]
+    fn volume_clamps_to_100() {
+        assert_eq!(Volume::new(150).get(), 100);
+        assert_eq!(Volume::new(255).get(), 100);
+    }
+
+    #[test]
+    fn volume_accepts_valid_values() {
+        assert_eq!(Volume::new(0).get(), 0);
+        assert_eq!(Volume::new(50).get(), 50);
+        assert_eq!(Volume::new(100).get(), 100);
+    }
+
+    #[test]
+    fn volume_display() {
+        assert_eq!(Volume::new(75).to_string(), "75%");
+    }
+
+    #[test]
+    fn volume_serde_roundtrip() {
+        let vol = Volume::new(42);
+        let json = serde_json::to_string(&vol).unwrap();
+        let parsed: Volume = serde_json::from_str(&json).unwrap();
+        assert_eq!(vol, parsed);
+    }
+
+    #[test]
+    fn volume_ordering() {
+        assert!(Volume::new(50) > Volume::new(25));
+        assert!(Volume::new(0) < Volume::new(1));
     }
 }

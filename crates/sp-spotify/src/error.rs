@@ -1,3 +1,5 @@
+use std::fmt;
+
 /// Errors produced by the Spotify provider.
 #[derive(Debug, thiserror::Error)]
 pub enum SpotifyError {
@@ -19,7 +21,7 @@ pub enum SpotifyError {
     #[error("web API error: {reason}")]
     WebApi { reason: String },
 
-    #[error("no audio backend found for {name:?}")]
+    #[error("{}", format_no_audio_backend(name.as_ref()))]
     NoAudioBackend { name: Option<String> },
 
     #[error("mixer error: {reason}")]
@@ -33,6 +35,13 @@ pub enum SpotifyError {
         #[from]
         source: std::io::Error,
     },
+}
+
+fn format_no_audio_backend(name: Option<&String>) -> String {
+    match name {
+        Some(n) => fmt::format(format_args!("no audio backend found: {n}")),
+        None => "no audio backend found".to_string(),
+    }
 }
 
 impl From<librespot::core::Error> for SpotifyError {
@@ -83,16 +92,13 @@ mod tests {
         let err = SpotifyError::NoAudioBackend {
             name: Some("jack".to_string()),
         };
-        assert_eq!(
-            err.to_string(),
-            r#"no audio backend found for Some("jack")"#
-        );
+        assert_eq!(err.to_string(), "no audio backend found: jack");
     }
 
     #[test]
     fn display_no_audio_backend_none() {
         let err = SpotifyError::NoAudioBackend { name: None };
-        assert_eq!(err.to_string(), "no audio backend found for None");
+        assert_eq!(err.to_string(), "no audio backend found");
     }
 
     #[test]

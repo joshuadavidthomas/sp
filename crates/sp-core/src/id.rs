@@ -33,6 +33,7 @@ define_id!(TrackId, "Opaque track identifier.");
 define_id!(AlbumId, "Opaque album identifier.");
 define_id!(ArtistId, "Opaque artist identifier.");
 define_id!(PlaylistId, "Opaque playlist identifier.");
+define_id!(DeviceId, "Opaque device identifier.");
 
 #[cfg(test)]
 mod tests {
@@ -146,6 +147,22 @@ mod tests {
         let id = PlaylistId::new("playlist-123".to_string());
         let json = serde_json::to_string(&id).unwrap();
         let parsed: PlaylistId = serde_json::from_str(&json).unwrap();
+        assert_eq!(id, parsed);
+    }
+
+    // DeviceId
+
+    #[test]
+    fn device_id_new_and_as_str() {
+        let id = DeviceId::new("device-xyz".to_string());
+        assert_eq!(id.as_str(), "device-xyz");
+    }
+
+    #[test]
+    fn device_id_serde_roundtrip() {
+        let id = DeviceId::new("device-123".to_string());
+        let json = serde_json::to_string(&id).unwrap();
+        let parsed: DeviceId = serde_json::from_str(&json).unwrap();
         assert_eq!(id, parsed);
     }
 }

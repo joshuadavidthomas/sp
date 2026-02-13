@@ -19,7 +19,7 @@ TUI framework with Elm/Bubbletea architecture.
 
 Spotify Connect protocol and audio playback. Used by sp-spotify.
 
-- **crates.io**: v0.8.0
+- **crates.io**: v0.8.0 (using git `dev` branch due to cross-dependency compat issue fixed after 0.8 release)
 - **Sub-crates**:
   - `librespot-core` — session, authentication, Mercury protocol
   - `librespot-playback` — audio decoding, backend selection
@@ -30,7 +30,7 @@ Spotify Connect protocol and audio playback. Used by sp-spotify.
   - `pulseaudio-backend` — PulseAudio via libpulse bindings
   - `alsa-backend` — direct ALSA
   - `gstreamer-backend`, `jackaudio-backend`, `portaudio-backend`, `sdl-backend`
-- **Decision**: Use `librespot = "0.8"`. Enable `pulseaudio-backend` as default for Linux, keep `rodio-backend` and `alsa-backend` as feature flags on sp-spotify.
+- **Decision**: Use librespot from git `dev` branch (cross-dep compat fix not yet in a release). Enable `pulseaudio-backend` as default for Linux, keep `rodio-backend` and `alsa-backend` as feature flags on sp-spotify.
 
 ### rspotify
 
@@ -172,7 +172,7 @@ Provider-agnostic types. Use our own opaque IDs, not Spotify URIs. Provider crat
 - [x] `Request` enum — all client→daemon commands (PlayPause, Next, Prev, Search, GetState, etc.)
 - [x] `Response` enum — success payloads, errors
 - [x] `Event` enum — daemon→client push notifications (StateChanged, Progress, etc.)
-- [x] JSON-RPC framing — message ID, method name, params
+- [x] Tagged NDJSON framing — message ID for request/response correlation, events pushed without ID
 - [x] Serialization/deserialization with serde_json
 - [x] Newline-delimited message format for the socket
 

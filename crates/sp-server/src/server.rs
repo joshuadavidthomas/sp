@@ -192,7 +192,10 @@ mod tests {
     use std::time::Duration;
 
     use sp_core::PlayState;
+    use sp_core::PlaybackStatus;
     use sp_core::RepeatMode;
+    use sp_core::ShuffleState;
+    use sp_core::Volume;
     use sp_protocol::Event;
     use sp_protocol::Message;
     use sp_protocol::Request;
@@ -341,11 +344,11 @@ mod tests {
         // Push an event
         let state = PlayState {
             track: None,
-            playing: true,
+            status: PlaybackStatus::Playing,
             progress: Duration::ZERO,
-            shuffle: false,
+            shuffle: ShuffleState::Off,
             repeat: RepeatMode::Off,
-            volume: 50,
+            volume: Volume::new(50),
         };
         handle.push_event(Event::StateChanged(Box::new(state)));
 

@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use serde::Serialize;
+use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::Track;
@@ -27,7 +28,7 @@ pub enum ResponseError {
     PlaybackFailed { reason: String },
 
     #[error("device not found: {device_id}")]
-    DeviceNotFound { device_id: String },
+    DeviceNotFound { device_id: DeviceId },
 
     #[error("internal error: {reason}")]
     Internal { reason: String },
@@ -37,21 +38,25 @@ pub enum ResponseError {
 mod tests {
     use std::time::Duration;
 
+    use sp_core::ActiveState;
     use sp_core::AlbumId;
     use sp_core::ArtistId;
+    use sp_core::PlaybackStatus;
     use sp_core::RepeatMode;
+    use sp_core::ShuffleState;
     use sp_core::TrackId;
+    use sp_core::Volume;
 
     use super::*;
 
     fn sample_play_state() -> PlayState {
         PlayState {
             track: None,
-            playing: false,
+            status: PlaybackStatus::Paused,
             progress: Duration::ZERO,
-            shuffle: false,
+            shuffle: ShuffleState::Off,
             repeat: RepeatMode::Off,
-            volume: 0,
+            volume: Volume::new(0),
         }
     }
 
@@ -100,10 +105,10 @@ mod tests {
     #[test]
     fn devices_serde_roundtrip() {
         let resp = Response::Devices(vec![DeviceInfo {
-            id: "d1".to_string(),
+            id: DeviceId::new("d1".to_string()),
             name: "Speaker".to_string(),
             device_type: sp_core::DeviceType::Speaker,
-            active: true,
+            active: ActiveState::Active,
         }]);
         let json = serde_json::to_string(&resp).unwrap();
         let parsed: Response = serde_json::from_str(&json).unwrap();
@@ -172,7 +177,7 @@ mod tests {
     #[test]
     fn response_error_display_device_not_found() {
         let err = ResponseError::DeviceNotFound {
-            device_id: "xyz".to_string(),
+            device_id: DeviceId::new("xyz".to_string()),
         };
         assert_eq!(err.to_string(), "device not found: xyz");
     }

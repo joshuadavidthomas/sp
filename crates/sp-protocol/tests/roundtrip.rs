@@ -2,16 +2,21 @@
 
 use std::time::Duration;
 
+use sp_core::ActiveState;
 use sp_core::Album;
 use sp_core::AlbumId;
 use sp_core::Artist;
 use sp_core::ArtistId;
+use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::DeviceType;
 use sp_core::PlayState;
+use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::TrackId;
+use sp_core::Volume;
 use sp_protocol::Event;
 use sp_protocol::Message;
 use sp_protocol::Request;
@@ -41,11 +46,11 @@ fn sample_track() -> Track {
 fn sample_play_state() -> PlayState {
     PlayState {
         track: Some(sample_track()),
-        playing: true,
+        status: PlaybackStatus::Playing,
         progress: Duration::from_secs(120),
-        shuffle: false,
+        shuffle: ShuffleState::Off,
         repeat: RepeatMode::Track,
-        volume: 80,
+        volume: Volume::new(80),
     }
 }
 
@@ -71,8 +76,8 @@ fn play_state_through_event_message_roundtrip() {
             parsed_state.track.as_ref().unwrap().name,
             "Bohemian Rhapsody"
         );
-        assert!(parsed_state.playing);
-        assert_eq!(parsed_state.volume, 80);
+        assert!(parsed_state.status.is_playing());
+        assert_eq!(parsed_state.volume, Volume::new(80));
         assert_eq!(parsed_state.repeat, RepeatMode::Track);
     } else {
         panic!("expected Event::StateChanged");
@@ -131,16 +136,16 @@ fn search_flow_roundtrip() {
 fn devices_response_roundtrip() {
     let devices = vec![
         DeviceInfo {
-            id: "d1".to_string(),
+            id: DeviceId::new("d1".to_string()),
             name: "Desktop".to_string(),
             device_type: DeviceType::Computer,
-            active: true,
+            active: ActiveState::Active,
         },
         DeviceInfo {
-            id: "d2".to_string(),
+            id: DeviceId::new("d2".to_string()),
             name: "Phone".to_string(),
             device_type: DeviceType::Smartphone,
-            active: false,
+            active: ActiveState::Inactive,
         },
     ];
     let msg = Message::Response {
@@ -157,11 +162,11 @@ fn devices_response_roundtrip() {
 fn play_state_no_track_through_event() {
     let state = PlayState {
         track: None,
-        playing: false,
+        status: PlaybackStatus::Paused,
         progress: Duration::ZERO,
-        shuffle: false,
+        shuffle: ShuffleState::Off,
         repeat: RepeatMode::Off,
-        volume: 0,
+        volume: Volume::new(0),
     };
     let msg = Message::Event {
         event: Event::StateChanged(Box::new(state)),

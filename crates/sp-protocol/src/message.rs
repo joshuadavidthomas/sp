@@ -67,18 +67,21 @@ mod tests {
     use std::time::Duration;
 
     use sp_core::PlayState;
+    use sp_core::PlaybackStatus;
     use sp_core::RepeatMode;
+    use sp_core::ShuffleState;
+    use sp_core::Volume;
 
     use super::*;
 
     fn sample_play_state() -> PlayState {
         PlayState {
             track: None,
-            playing: true,
+            status: PlaybackStatus::Playing,
             progress: Duration::from_secs(90),
-            shuffle: true,
+            shuffle: ShuffleState::On,
             repeat: RepeatMode::Context,
-            volume: 65,
+            volume: Volume::new(65),
         }
     }
 

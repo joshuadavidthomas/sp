@@ -20,12 +20,16 @@ use rspotify::prelude::BaseClient;
 use rspotify::prelude::OAuthClient;
 use sp_core::AuthProvider;
 use sp_core::AuthStatus;
+use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::MusicProvider;
 use sp_core::PlayState;
 use sp_core::PlaybackProvider;
+use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::ShuffleState;
 use sp_core::Track;
+use sp_core::Volume;
 use tokio::sync::Mutex;
 use tracing::debug;
 use tracing::info;
@@ -187,6 +191,16 @@ impl SpotifyProvider {
         Ok(client)
     }
 
+    /// Clone the rspotify client from the runtime, dropping the lock
+    /// before any `.await` calls. This avoids holding the mutex across
+    /// async I/O operations.
+    async fn rspotify_client(&self) -> Result<AuthCodePkceSpotify, SpotifyError> {
+        let guard = self.inner.lock().await;
+        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
+        Ok(rt.rspotify.clone())
+        // guard dropped here — lock released before any web API calls
+    }
+
     #[allow(clippy::needless_pass_by_value)] // used as map_err callback
     fn web_api_err(e: rspotify::ClientError) -> SpotifyError {
         SpotifyError::WebApi {
@@ -224,86 +238,67 @@ impl PlaybackProvider for SpotifyProvider {
     type Error = SpotifyError;
 
     async fn play(&self) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
+        let client = self.rspotify_client().await?;
+        client
             .resume_playback(None, None)
             .await
             .map_err(Self::web_api_err)
     }
 
     async fn pause(&self) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
-            .pause_playback(None)
-            .await
-            .map_err(Self::web_api_err)
+        let client = self.rspotify_client().await?;
+        client.pause_playback(None).await.map_err(Self::web_api_err)
     }
 
     async fn next(&self) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
-            .next_track(None)
-            .await
-            .map_err(Self::web_api_err)
+        let client = self.rspotify_client().await?;
+        client.next_track(None).await.map_err(Self::web_api_err)
     }
 
     async fn previous(&self) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
-            .previous_track(None)
-            .await
-            .map_err(Self::web_api_err)
+        let client = self.rspotify_client().await?;
+        client.previous_track(None).await.map_err(Self::web_api_err)
     }
 
     async fn seek(&self, position: Duration) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
+        let client = self.rspotify_client().await?;
         let chrono_pos =
             chrono::Duration::milliseconds(i64::try_from(position.as_millis()).unwrap_or(i64::MAX));
-        rt.rspotify
+        client
             .seek_track(chrono_pos, None)
             .await
             .map_err(Self::web_api_err)
     }
 
-    async fn set_volume(&self, volume: u8) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
-            .volume(volume, None)
+    async fn set_volume(&self, volume: Volume) -> Result<(), Self::Error> {
+        let client = self.rspotify_client().await?;
+        client
+            .volume(volume.get(), None)
             .await
             .map_err(Self::web_api_err)
     }
 
-    async fn set_shuffle(&self, shuffle: bool) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
-            .shuffle(shuffle, None)
+    async fn set_shuffle(&self, shuffle: ShuffleState) -> Result<(), Self::Error> {
+        let client = self.rspotify_client().await?;
+        client
+            .shuffle(shuffle.is_on(), None)
             .await
             .map_err(Self::web_api_err)
     }
 
     async fn set_repeat(&self, mode: RepeatMode) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
+        let client = self.rspotify_client().await?;
+        client
             .repeat(convert::repeat_mode_to_rspotify(mode), None)
             .await
             .map_err(Self::web_api_err)
     }
 
     async fn state(&self) -> Result<PlayState, Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
+        let client = self.rspotify_client().await?;
 
         let additional = [AdditionalType::Track];
-        let ctx = rt
-            .rspotify
+        let ctx = client
             .current_playback(None, Some(&additional))
             .await
             .map_err(Self::web_api_err)?;
@@ -312,27 +307,25 @@ impl PlaybackProvider for SpotifyProvider {
             Some(state) => Ok(convert::convert_play_state(&state)),
             None => Ok(PlayState {
                 track: None,
-                playing: false,
+                status: PlaybackStatus::Paused,
                 progress: Duration::ZERO,
-                shuffle: false,
+                shuffle: ShuffleState::Off,
                 repeat: RepeatMode::Off,
-                volume: 0,
+                volume: Volume::new(0),
             }),
         }
     }
 
     async fn devices(&self) -> Result<Vec<DeviceInfo>, Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        let devs = rt.rspotify.device().await.map_err(Self::web_api_err)?;
+        let client = self.rspotify_client().await?;
+        let devs = client.device().await.map_err(Self::web_api_err)?;
         Ok(devs.iter().map(convert::convert_device).collect())
     }
 
-    async fn transfer(&self, device_id: &str) -> Result<(), Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
-        rt.rspotify
-            .transfer_playback(device_id, Some(true))
+    async fn transfer(&self, device_id: &DeviceId) -> Result<(), Self::Error> {
+        let client = self.rspotify_client().await?;
+        client
+            .transfer_playback(device_id.as_str(), Some(true))
             .await
             .map_err(Self::web_api_err)
     }
@@ -342,11 +335,9 @@ impl MusicProvider for SpotifyProvider {
     type Error = SpotifyError;
 
     async fn search(&self, query: &str) -> Result<Vec<Track>, Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
+        let client = self.rspotify_client().await?;
 
-        let results = rt
-            .rspotify
+        let results = client
             .search(query, SearchType::Track, None, None, Some(20), None)
             .await
             .map_err(Self::web_api_err)?;
@@ -359,11 +350,9 @@ impl MusicProvider for SpotifyProvider {
     }
 
     async fn queue(&self) -> Result<Vec<Track>, Self::Error> {
-        let guard = self.inner.lock().await;
-        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
+        let client = self.rspotify_client().await?;
 
-        let q = rt
-            .rspotify
+        let q = client
             .current_user_queue()
             .await
             .map_err(Self::web_api_err)?;
