@@ -1,0 +1,305 @@
+use sp_core::MusicProvider;
+use sp_core::PlaybackProvider;
+use sp_protocol::Request;
+use sp_protocol::Response;
+use sp_protocol::ResponseError;
+
+/// Dispatch a [`Request`] to the appropriate provider method and return
+/// the corresponding [`Response`].
+pub(crate) async fn handle_request<P>(request: &Request, provider: &P) -> Response
+where
+    P: PlaybackProvider + MusicProvider,
+{
+    match request {
+        Request::Ping => Response::Pong,
+
+        Request::Play => match provider.play().await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::Pause => match provider.pause().await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::PlayPause => {
+            let state = match provider.state().await {
+                Ok(s) => s,
+                Err(e) => return playback_failed(e),
+            };
+            let result = if state.playing {
+                provider.pause().await
+            } else {
+                provider.play().await
+            };
+            match result {
+                Ok(()) => Response::Ok,
+                Err(e) => playback_failed(e),
+            }
+        }
+
+        Request::Next => match provider.next().await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::Previous => match provider.previous().await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::Seek { position } => match provider.seek(*position).await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::SetVolume { volume } => match provider.set_volume(*volume).await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::SetShuffle { shuffle } => match provider.set_shuffle(*shuffle).await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::SetRepeat { mode } => match provider.set_repeat(*mode).await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::GetState => match provider.state().await {
+            Ok(state) => Response::State(state),
+            Err(e) => playback_failed(e),
+        },
+
+        Request::GetDevices => match provider.devices().await {
+            Ok(devices) => Response::Devices(devices),
+            Err(e) => playback_failed(e),
+        },
+
+        Request::Transfer { device_id } => match provider.transfer(device_id).await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
+
+        Request::Search { query } => match provider.search(query).await {
+            Ok(tracks) => Response::SearchResults(tracks),
+            Err(e) => internal_error(e),
+        },
+
+        Request::GetQueue => match provider.queue().await {
+            Ok(tracks) => Response::Queue(tracks),
+            Err(e) => internal_error(e),
+        },
+    }
+}
+
+fn playback_failed(e: impl std::fmt::Display) -> Response {
+    Response::Error(ResponseError::PlaybackFailed {
+        reason: e.to_string(),
+    })
+}
+
+fn internal_error(e: impl std::fmt::Display) -> Response {
+    Response::Error(ResponseError::Internal {
+        reason: e.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use sp_core::RepeatMode;
+    use sp_protocol::ResponseError;
+
+    use super::*;
+    use crate::testutil::MockProvider;
+
+    #[tokio::test]
+    async fn ping_returns_pong() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::Ping, &provider).await;
+        assert_eq!(resp, Response::Pong);
+    }
+
+    #[tokio::test]
+    async fn play_sets_playing() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::Play, &provider).await;
+        assert_eq!(resp, Response::Ok);
+        assert!(provider.state.lock().unwrap().playing);
+    }
+
+    #[tokio::test]
+    async fn pause_clears_playing() {
+        let provider = MockProvider::new();
+        provider.state.lock().unwrap().playing = true;
+
+        let resp = handle_request(&Request::Pause, &provider).await;
+        assert_eq!(resp, Response::Ok);
+        assert!(!provider.state.lock().unwrap().playing);
+    }
+
+    #[tokio::test]
+    async fn play_pause_toggles_on() {
+        let provider = MockProvider::new();
+        assert!(!provider.state.lock().unwrap().playing);
+
+        let resp = handle_request(&Request::PlayPause, &provider).await;
+        assert_eq!(resp, Response::Ok);
+        assert!(provider.state.lock().unwrap().playing);
+    }
+
+    #[tokio::test]
+    async fn play_pause_toggles_off() {
+        let provider = MockProvider::new();
+        provider.state.lock().unwrap().playing = true;
+
+        let resp = handle_request(&Request::PlayPause, &provider).await;
+        assert_eq!(resp, Response::Ok);
+        assert!(!provider.state.lock().unwrap().playing);
+    }
+
+    #[tokio::test]
+    async fn next_returns_ok() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::Next, &provider).await;
+        assert_eq!(resp, Response::Ok);
+    }
+
+    #[tokio::test]
+    async fn previous_returns_ok() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::Previous, &provider).await;
+        assert_eq!(resp, Response::Ok);
+    }
+
+    #[tokio::test]
+    async fn seek_updates_progress() {
+        let provider = MockProvider::new();
+        let pos = Duration::from_secs(42);
+
+        let resp = handle_request(&Request::Seek { position: pos }, &provider).await;
+        assert_eq!(resp, Response::Ok);
+        assert_eq!(provider.state.lock().unwrap().progress, pos);
+    }
+
+    #[tokio::test]
+    async fn set_volume_updates_volume() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::SetVolume { volume: 75 }, &provider).await;
+        assert_eq!(resp, Response::Ok);
+        assert_eq!(provider.state.lock().unwrap().volume, 75);
+    }
+
+    #[tokio::test]
+    async fn set_shuffle_updates_shuffle() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::SetShuffle { shuffle: true }, &provider).await;
+        assert_eq!(resp, Response::Ok);
+        assert!(provider.state.lock().unwrap().shuffle);
+    }
+
+    #[tokio::test]
+    async fn set_repeat_updates_mode() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::SetRepeat {
+                mode: RepeatMode::Track,
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(resp, Response::Ok);
+        assert_eq!(provider.state.lock().unwrap().repeat, RepeatMode::Track);
+    }
+
+    #[tokio::test]
+    async fn get_state_returns_state() {
+        let provider = MockProvider::new();
+        provider.state.lock().unwrap().volume = 42;
+
+        let resp = handle_request(&Request::GetState, &provider).await;
+        match resp {
+            Response::State(state) => assert_eq!(state.volume, 42),
+            other => panic!("expected State, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn get_devices_returns_devices() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::GetDevices, &provider).await;
+        assert_eq!(resp, Response::Devices(vec![]));
+    }
+
+    #[tokio::test]
+    async fn transfer_returns_ok() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::Transfer {
+                device_id: "dev1".to_string(),
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(resp, Response::Ok);
+    }
+
+    #[tokio::test]
+    async fn search_returns_results() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::Search {
+                query: "test".to_string(),
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(resp, Response::SearchResults(vec![]));
+    }
+
+    #[tokio::test]
+    async fn get_queue_returns_tracks() {
+        let provider = MockProvider::new();
+        let resp = handle_request(&Request::GetQueue, &provider).await;
+        assert_eq!(resp, Response::Queue(vec![]));
+    }
+
+    #[tokio::test]
+    async fn play_error_returns_playback_failed() {
+        let provider = MockProvider::new();
+        provider.set_fail("device offline");
+
+        let resp = handle_request(&Request::Play, &provider).await;
+        assert_eq!(
+            resp,
+            Response::Error(ResponseError::PlaybackFailed {
+                reason: "device offline".to_string(),
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn search_error_returns_internal() {
+        let provider = MockProvider::new();
+        provider.set_fail("api timeout");
+
+        let resp = handle_request(
+            &Request::Search {
+                query: "test".to_string(),
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(
+            resp,
+            Response::Error(ResponseError::Internal {
+                reason: "api timeout".to_string(),
+            })
+        );
+    }
+}

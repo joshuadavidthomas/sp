@@ -1,0 +1,135 @@
+use std::sync::Mutex;
+use std::time::Duration;
+
+use sp_core::DeviceInfo;
+use sp_core::MusicProvider;
+use sp_core::PlayState;
+use sp_core::PlaybackProvider;
+use sp_core::RepeatMode;
+use sp_core::Track;
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct MockError(String);
+
+/// A test double for `PlaybackProvider + MusicProvider`.
+///
+/// All state is stored in `Mutex` fields for interior mutability.
+/// Use [`set_fail`](Self::set_fail) to make the next provider call
+/// return an error.
+pub(crate) struct MockProvider {
+    pub state: Mutex<PlayState>,
+    pub devices: Mutex<Vec<DeviceInfo>>,
+    pub tracks: Mutex<Vec<Track>>,
+    fail_next: Mutex<Option<String>>,
+}
+
+impl MockProvider {
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(PlayState {
+                track: None,
+                playing: false,
+                progress: Duration::ZERO,
+                shuffle: false,
+                repeat: RepeatMode::Off,
+                volume: 50,
+            }),
+            devices: Mutex::new(vec![]),
+            tracks: Mutex::new(vec![]),
+            fail_next: Mutex::new(None),
+        }
+    }
+
+    /// Make the next provider method call return an error with this message.
+    pub fn set_fail(&self, msg: &str) {
+        *self.fail_next.lock().unwrap() = Some(msg.to_string());
+    }
+
+    fn check_fail(&self) -> Result<(), MockError> {
+        if let Some(msg) = self.fail_next.lock().unwrap().take() {
+            Err(MockError(msg))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl PlaybackProvider for MockProvider {
+    type Error = MockError;
+
+    async fn play(&self) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        self.state.lock().unwrap().playing = true;
+        Ok(())
+    }
+
+    async fn pause(&self) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        self.state.lock().unwrap().playing = false;
+        Ok(())
+    }
+
+    async fn next(&self) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        Ok(())
+    }
+
+    async fn previous(&self) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        Ok(())
+    }
+
+    async fn seek(&self, position: Duration) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        self.state.lock().unwrap().progress = position;
+        Ok(())
+    }
+
+    async fn set_volume(&self, volume: u8) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        self.state.lock().unwrap().volume = volume;
+        Ok(())
+    }
+
+    async fn set_shuffle(&self, shuffle: bool) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        self.state.lock().unwrap().shuffle = shuffle;
+        Ok(())
+    }
+
+    async fn set_repeat(&self, mode: RepeatMode) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        self.state.lock().unwrap().repeat = mode;
+        Ok(())
+    }
+
+    async fn state(&self) -> Result<PlayState, Self::Error> {
+        self.check_fail()?;
+        Ok(self.state.lock().unwrap().clone())
+    }
+
+    async fn devices(&self) -> Result<Vec<DeviceInfo>, Self::Error> {
+        self.check_fail()?;
+        Ok(self.devices.lock().unwrap().clone())
+    }
+
+    async fn transfer(&self, _device_id: &str) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        Ok(())
+    }
+}
+
+impl MusicProvider for MockProvider {
+    type Error = MockError;
+
+    async fn search(&self, _query: &str) -> Result<Vec<Track>, Self::Error> {
+        self.check_fail()?;
+        Ok(self.tracks.lock().unwrap().clone())
+    }
+
+    async fn queue(&self) -> Result<Vec<Track>, Self::Error> {
+        self.check_fail()?;
+        Ok(self.tracks.lock().unwrap().clone())
+    }
+}

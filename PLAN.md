@@ -250,20 +250,20 @@ File-based tests (tempfile):
 
 ### 1.4 sp-server
 
-- [ ] Unix socket listener at `$XDG_RUNTIME_DIR/sp.sock`
-- [ ] Accept multiple concurrent client connections
-- [ ] Parse incoming JSON-RPC requests
-- [ ] Dispatch requests to playback/API handlers
-- [ ] Push events to subscribed clients
-- [ ] PID file management at `$XDG_RUNTIME_DIR/sp.pid`
+- [x] Unix socket listener at `$XDG_RUNTIME_DIR/sp.sock`
+- [x] Accept multiple concurrent client connections
+- [x] Parse incoming JSON-RPC requests
+- [x] Dispatch requests to playback/API handlers
+- [x] Push events to subscribed clients
+- [x] PID file management at `$XDG_RUNTIME_DIR/sp.pid`
 
 #### 1.4 Tests
 
-- [ ] Socket listener accepts a connection and reads a `Message`
-- [ ] Multiple concurrent clients can connect
-- [ ] Parse incoming request and dispatch to handler
-- [ ] Events pushed to all subscribed clients
-- [ ] PID file created on start, removed on shutdown
+- [x] Socket listener accepts a connection and reads a `Message`
+- [x] Multiple concurrent clients can connect
+- [x] Parse incoming request and dispatch to handler
+- [x] Events pushed to all subscribed clients
+- [x] PID file created on start, removed on shutdown
 
 ### 1.5 sp-daemon
 
