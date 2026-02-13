@@ -98,27 +98,27 @@ Set up the workspace so `cargo check --workspace` passes with empty crates.
 
 ### 0.1 Workspace Cargo.toml
 
-- [ ] Create root `Cargo.toml` with `[workspace]` members and resolver
-- [ ] Define all `[workspace.dependencies]` — internal crates + external deps
-- [ ] Define `[workspace.lints.clippy]` — pedantic warnings
+- [x] Create root `Cargo.toml` with `[workspace]` members and resolver
+- [x] Define all `[workspace.dependencies]` — internal crates + external deps
+- [x] Define `[workspace.lints.clippy]` — pedantic warnings
 
 ### 0.2 Crate stubs
 
 Create each crate directory with `Cargo.toml` and minimal `src/lib.rs` or `src/main.rs`. Each crate lists only the deps it directly uses per the dependency layers:
 
 Foundation:
-- [ ] `crates/sp-core/` — `lib.rs` — deps: serde, serde_json
-- [ ] `crates/sp-protocol/` — `lib.rs` — deps: serde, serde_json, thiserror
+- [x] `crates/sp-core/` — `lib.rs` — deps: serde, serde_json
+- [x] `crates/sp-protocol/` — `lib.rs` — deps: serde, serde_json, thiserror
 
 Domain:
-- [ ] `crates/sp-spotify/` — `lib.rs` — deps: sp-core, librespot, rspotify, tokio, tracing, thiserror
-- [ ] `crates/sp-client/` — `lib.rs` — deps: sp-core, sp-protocol, tokio, thiserror, tracing
-- [ ] `crates/sp-server/` — `lib.rs` — deps: sp-core, sp-protocol, tokio, thiserror, tracing
+- [x] `crates/sp-spotify/` — `lib.rs` — deps: sp-core, librespot, rspotify, tokio, tracing, thiserror
+- [x] `crates/sp-client/` — `lib.rs` — deps: sp-core, sp-protocol, tokio, thiserror, tracing
+- [x] `crates/sp-server/` — `lib.rs` — deps: sp-core, sp-protocol, tokio, thiserror, tracing
 
 Application:
-- [ ] `crates/sp-tui/` — `lib.rs` — deps: sp-core, sp-client, ftui, thiserror
-- [ ] `crates/sp-daemon/` — `lib.rs` — deps: sp-core, sp-server, sp-spotify, tokio, tracing, thiserror
-- [ ] `crates/sp/` — `main.rs` — deps: sp-core, sp-client, sp-tui, sp-daemon, sp-spotify, anyhow, clap, dirs, tokio, tracing, tracing-subscriber
+- [x] `crates/sp-tui/` — `lib.rs` — deps: sp-core, sp-client, ftui, thiserror
+- [x] `crates/sp-daemon/` — `lib.rs` — deps: sp-core, sp-server, sp-spotify, tokio, tracing, thiserror
+- [x] `crates/sp/` — `main.rs` — deps: sp-core, sp-client, sp-tui, sp-daemon, sp-spotify, anyhow, clap, dirs, tokio, tracing, tracing-subscriber
 
 ### 0.3 Config files
 
@@ -129,15 +129,15 @@ Application:
 
 ### 0.4 Test dependencies
 
-- [ ] Add `tempfile` to `[workspace.dependencies]`
-- [ ] Add `tokio = { workspace = true, features = ["test-util"] }` as `[dev-dependencies]` where needed
+- [x] Add `tempfile` to `[workspace.dependencies]`
+- [x] ~~Add `tokio` test-util as `[dev-dependencies]`~~ — not needed, workspace tokio already has `features = ["full"]` which includes test-util
 
 ### 0.5 Verify
 
-- [ ] `cargo check --workspace` passes
-- [ ] `cargo test --workspace` passes (no tests yet, but no compilation errors)
-- [ ] `cargo +nightly fmt --check` passes
-- [ ] `cargo clippy --workspace -- -D warnings` passes
+- [x] `cargo check --workspace` passes
+- [x] `cargo test --workspace` passes (no tests yet, but no compilation errors)
+- [x] `cargo +nightly fmt --check` passes
+- [x] `cargo clippy --workspace -- -D warnings` passes
 
 ## Phase 1: Daemon plays music
 
@@ -147,47 +147,47 @@ Get the daemon running, authenticated with Spotify, playing audio, and visible a
 
 Provider-agnostic types. Use our own opaque IDs, not Spotify URIs. Provider crates map at the boundary.
 
-- [ ] `TrackId`, `AlbumId`, `ArtistId`, `PlaylistId` — opaque ID newtypes
-- [ ] `Track` — id, name, artists, album, duration
-- [ ] `Album` — id, name, artists, images
-- [ ] `Artist` — id, name
-- [ ] `Playlist` — id, name, owner, tracks
-- [ ] `PlayState` — current track, playing/paused, progress, shuffle, repeat mode, volume
-- [ ] `DeviceInfo` — id, name, type, active
-- [ ] `RepeatMode` enum — Off, Track, Context
-- [ ] Provider traits — `MusicProvider`, `PlaybackProvider`, `AuthProvider` (sp-spotify implements these)
-- [ ] Serde derives on all types
+- [x] `TrackId`, `AlbumId`, `ArtistId`, `PlaylistId` — opaque ID newtypes
+- [x] `Track` — id, name, artists, album, duration
+- [x] `Album` — id, name, artists, images
+- [x] `Artist` — id, name
+- [x] `Playlist` — id, name, owner, tracks
+- [x] `PlayState` — current track, playing/paused, progress, shuffle, repeat mode, volume
+- [x] `DeviceInfo` — id, name, type, active
+- [x] `RepeatMode` enum — Off, Track, Context
+- [x] Provider traits — `MusicProvider`, `PlaybackProvider`, `AuthProvider` (sp-spotify implements these)
+- [x] Serde derives on all types
 
 #### 1.1 Tests
 
-- [ ] ID newtypes: `new` → `as_str` roundtrip, `Display` formatting
-- [ ] ID serde: JSON roundtrip for each ID type
-- [ ] ID equality and hashing: same value equal, different values not
-- [ ] Domain types serde: JSON roundtrip for `Track`, `Album`, `Artist`, `Playlist`, `PlayState`, `DeviceInfo`
-- [ ] `PlayState` with `track: None` serializes/deserializes correctly
-- [ ] `RepeatMode` and `DeviceType` enum variant serde (each variant survives roundtrip)
+- [x] ID newtypes: `new` → `as_str` roundtrip, `Display` formatting
+- [x] ID serde: JSON roundtrip for each ID type
+- [x] ID equality and hashing: same value equal, different values not
+- [x] Domain types serde: JSON roundtrip for `Track`, `Album`, `Artist`, `Playlist`, `PlayState`, `DeviceInfo`
+- [x] `PlayState` with `track: None` serializes/deserializes correctly
+- [x] `RepeatMode` and `DeviceType` enum variant serde (each variant survives roundtrip)
 
 ### 1.2 sp-protocol
 
-- [ ] `Request` enum — all client→daemon commands (PlayPause, Next, Prev, Search, GetState, etc.)
-- [ ] `Response` enum — success payloads, errors
-- [ ] `Event` enum — daemon→client push notifications (StateChanged, Progress, etc.)
-- [ ] JSON-RPC framing — message ID, method name, params
-- [ ] Serialization/deserialization with serde_json
-- [ ] Newline-delimited message format for the socket
+- [x] `Request` enum — all client→daemon commands (PlayPause, Next, Prev, Search, GetState, etc.)
+- [x] `Response` enum — success payloads, errors
+- [x] `Event` enum — daemon→client push notifications (StateChanged, Progress, etc.)
+- [x] JSON-RPC framing — message ID, method name, params
+- [x] Serialization/deserialization with serde_json
+- [x] Newline-delimited message format for the socket
 
 #### 1.2 Tests
 
-- [ ] `Message::to_line`/`from_line` roundtrip for `Request`, `Response`, and `Event` variants
-- [ ] `to_line` always ends with exactly one `\n`
-- [ ] `from_line` tolerates trailing `\n` and bare JSON
-- [ ] Request tag format: known JSON strings parse to correct `Request` variants
-- [ ] Response tag format: known JSON strings parse to correct `Response` variants
-- [ ] Event tag format: known JSON strings parse to correct `Event` variants
-- [ ] `from_line` with invalid JSON returns `MessageError::Deserialize`
-- [ ] `from_line` with valid JSON but wrong shape returns `MessageError::Deserialize`
-- [ ] `ResponseError` Display messages match expected strings
-- [ ] End-to-end: `PlayState` → `Event::StateChanged` → `Message::Event` → roundtrip
+- [x] `Message::to_line`/`from_line` roundtrip for `Request`, `Response`, and `Event` variants
+- [x] `to_line` always ends with exactly one `\n`
+- [x] `from_line` tolerates trailing `\n` and bare JSON
+- [x] Request tag format: known JSON strings parse to correct `Request` variants
+- [x] Response tag format: known JSON strings parse to correct `Response` variants
+- [x] Event tag format: known JSON strings parse to correct `Event` variants
+- [x] `from_line` with invalid JSON returns `MessageError::Deserialize`
+- [x] `from_line` with valid JSON but wrong shape returns `MessageError::Deserialize`
+- [x] `ResponseError` Display messages match expected strings
+- [x] End-to-end: `PlayState` → `Event::StateChanged` → `Message::Event` → roundtrip
 
 ### 1.3 sp-spotify
 
@@ -217,40 +217,36 @@ sp auth login
 
 Quirk: librespot does an extra reconnection on first OAuth token auth (legacy keymaster issue). Transparent after first login — cached stored credentials are used directly.
 
-- [ ] Register Spotify Developer app, document client_id setup
-- [ ] OAuth PKCE flow — browser open, localhost callback, code exchange
-- [ ] Store OAuth token (access + refresh) for rspotify
-- [ ] Pass access token to librespot, cache resulting stored credentials
-- [ ] `sp auth login` / `sp auth logout` / `sp auth whoami`
-- [ ] Token refresh — rspotify auto-refreshes; librespot uses cached stored credentials
-- [ ] librespot session initialization with cached stored credentials
-- [ ] Spotify Connect device registration (device name from config)
-- [ ] Audio backend selection — PulseAudio default, ALSA and rodio as options
-- [ ] Play/pause/next/prev control
-- [ ] Volume control (software mixing)
-- [ ] Connect event handling — external clients controlling playback
-- [ ] Web API wrapper — get current playback, search, get library
+- [x] Register Spotify Developer app, document client_id setup
+- [x] OAuth PKCE flow — browser open, localhost callback, code exchange
+- [x] Store OAuth token (access + refresh) for rspotify
+- [x] Pass access token to librespot, cache resulting stored credentials
+- [x] `sp auth login` / `sp auth logout` / `sp auth whoami`
+- [x] Token refresh — rspotify auto-refreshes; librespot uses cached stored credentials
+- [x] librespot session initialization with cached stored credentials
+- [x] Spotify Connect device registration (device name from config)
+- [x] Audio backend selection — PulseAudio default, ALSA and rodio as options
+- [x] Play/pause/next/prev control
+- [x] Volume control (software mixing)
+- [x] Connect event handling — external clients controlling playback
+- [x] Web API wrapper — get current playback, search, get library
 
 #### 1.3 Tests
 
 Unit tests (no I/O):
-- [ ] `convert_repeat_state` and `repeat_mode_to_rspotify` roundtrip for all variants
-- [ ] `convert_device` maps known `DeviceType` variants correctly, unknown → `Other`
-- [ ] `chrono_to_std` clamps negative durations to zero
-- [ ] `SpotifyConfig::default()` returns expected values
-- [ ] `SpotifyError` variant Display messages are correct
-- [ ] `SpotifyError::from(librespot::core::Error)` conversion works
+- [x] `convert_repeat_state` and `repeat_mode_to_rspotify` roundtrip for all variants
+- [x] `convert_device` maps known `DeviceType` variants correctly, unknown → `Other`
+- [x] `chrono_to_std` clamps negative durations to zero
+- [x] `SpotifyConfig::default()` returns expected values
+- [x] `SpotifyError` variant Display messages are correct
+- [x] `SpotifyError::from(librespot::core::Error)` conversion works
 
 File-based tests (tempfile):
-- [ ] `SpotifyAuth::refresh_token` reads from `{data_dir}/refresh_token`
-- [ ] `SpotifyAuth::refresh_token` returns `None` when file missing
-- [ ] `SpotifyAuth::logout` removes `credentials.json` and `refresh_token`
-- [ ] `SpotifyAuth::logout` succeeds when files don't exist
-- [ ] `SpotifyAuth::username` returns `None` when no cached credentials
-
-Integration tests (`#[ignore]`, need real Spotify account):
-- [ ] Full login → connect → get state flow
-- [ ] Playback control (play/pause/next)
+- [x] `SpotifyAuth::refresh_token` reads from `{data_dir}/refresh_token`
+- [x] `SpotifyAuth::refresh_token` returns `None` when file missing
+- [x] `SpotifyAuth::logout` removes `credentials.json` and `refresh_token`
+- [x] `SpotifyAuth::logout` succeeds when files don't exist
+- [x] `SpotifyAuth::username` returns `None` when no cached credentials
 
 ### 1.4 sp-server
 

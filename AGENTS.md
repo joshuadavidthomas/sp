@@ -83,11 +83,11 @@ This project uses **Jujutsu (jj)** — not raw Git. A `.jj/` directory is presen
 - Run `jj st` after any mutation to verify
 - Never use interactive commands (`jj split` without file paths, `jj squash -i`, `jj resolve`)
 
-Workflow: **describe → code → new → repeat.**
+Workflow: **code → describe → new → repeat.**
 
 ```bash
-jj describe -m "feat: add user validation"
 # make changes
 jj st
-jj new -m "feat: next task"
+jj describe -m "feat: add user validation"
+jj new
 ```

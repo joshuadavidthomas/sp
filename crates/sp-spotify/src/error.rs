@@ -122,4 +122,15 @@ mod tests {
         let err: SpotifyError = io_err.into();
         assert!(matches!(err, SpotifyError::Io { .. }));
     }
+
+    #[test]
+    fn librespot_error_converts_via_from() {
+        let librespot_err = librespot::core::Error::new(
+            librespot::core::error::ErrorKind::Unauthenticated,
+            "session expired",
+        );
+        let err: SpotifyError = librespot_err.into();
+        assert!(matches!(err, SpotifyError::Librespot { .. }));
+        assert!(err.to_string().contains("session expired"));
+    }
 }
