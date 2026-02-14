@@ -11,9 +11,9 @@ use tracing::info;
 
 use crate::SpotifyError;
 
-const REDIRECT_URI: &str = "http://127.0.0.1:8898/callback";
+pub(crate) const REDIRECT_URI: &str = "http://127.0.0.1:8898/callback";
 
-const SCOPES: &[&str] = &[
+pub(crate) const SCOPES: &[&str] = &[
     "user-modify-playback-state",
     "user-read-playback-state",
     "user-read-currently-playing",
@@ -161,6 +161,18 @@ impl SpotifyAuth {
         let cache = self.make_cache().ok()?;
         let creds = cache.credentials()?;
         creds.username
+    }
+
+    /// The Spotify Developer app client ID.
+    #[must_use]
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    /// The data directory for this provider.
+    #[must_use]
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 
     /// Load the cached OAuth refresh token, if present.

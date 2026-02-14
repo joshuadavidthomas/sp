@@ -159,7 +159,7 @@ impl SpotifyProvider {
             self.config.device_name
         );
 
-        let rspotify = self.make_rspotify_client(&session).await?;
+        let rspotify = self.make_rspotify_client()?;
 
         let mut guard = self.inner.lock().await;
         *guard = Some(SpotifyRuntime {
@@ -173,31 +173,68 @@ impl SpotifyProvider {
         Ok(())
     }
 
-    async fn make_rspotify_client(
-        &self,
-        session: &Session,
-    ) -> Result<AuthCodePkceSpotify, SpotifyError> {
-        let scopes = "user-read-playback-state,user-modify-playback-state,user-read-currently-playing,user-library-read,playlist-read-private,playlist-read-collaborative";
-        let tp = session.token_provider();
-        let token_data = tp
-            .get_token(scopes)
-            .await
-            .map_err(|e| SpotifyError::WebApi {
-                reason: format!("failed to get token from librespot: {e}"),
-            })?;
+    fn make_rspotify_client(&self) -> Result<AuthCodePkceSpotify, SpotifyError> {
+        use crate::auth::REDIRECT_URI;
+        use crate::auth::SCOPES;
 
-        let expires_secs = token_data.expires_in.as_secs().cast_signed();
+        let refresh_token = self
+            .auth
+            .refresh_token()
+            .ok_or(SpotifyError::NotAuthenticated)?;
 
-        let token = Token {
-            access_token: token_data.access_token.clone(),
-            expires_in: chrono::Duration::seconds(expires_secs),
-            expires_at: None,
-            refresh_token: self.auth.refresh_token(),
-            scopes: token_data.scopes.iter().map(ToString::to_string).collect(),
+        let creds = rspotify::Credentials::new_pkce(self.auth.client_id());
+
+        let scopes = SCOPES.iter().map(|&s| String::from(s)).collect();
+
+        let oauth = rspotify::OAuth {
+            redirect_uri: REDIRECT_URI.to_string(),
+            scopes,
+            ..Default::default()
         };
 
-        let client = AuthCodePkceSpotify::from_token(token);
-        debug!("rspotify client initialized");
+        // Start with an expired token so rspotify refreshes on first use.
+        // The refresh_token is the only thing that matters here.
+        let token = Token {
+            access_token: String::new(),
+            expires_in: chrono::Duration::zero(),
+            expires_at: Some(chrono::Utc::now() - chrono::Duration::hours(1)),
+            refresh_token: Some(refresh_token),
+            scopes: oauth.scopes.clone(),
+        };
+
+        // Persist new refresh tokens after each token refresh (PKCE
+        // refresh tokens are single-use — each refresh returns a new one).
+        let data_dir = self.auth.data_dir().to_path_buf();
+        let callback = rspotify::TokenCallback(Box::new(move |token: Token| {
+            if let Some(new_refresh) = &token.refresh_token {
+                let path = data_dir.join("refresh_token");
+                std::fs::write(&path, new_refresh).map_err(|e| {
+                    rspotify::CallbackError::CustomizedError(format!(
+                        "failed to persist refresh token: {e}"
+                    ))
+                })?;
+
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                        .map_err(|e| {
+                            rspotify::CallbackError::CustomizedError(format!(
+                                "failed to set refresh token permissions: {e}"
+                            ))
+                        })?;
+                }
+            }
+            Ok(())
+        }));
+
+        let config = rspotify::Config {
+            token_callback_fn: Arc::new(Some(callback)),
+            ..Default::default()
+        };
+
+        let client = AuthCodePkceSpotify::from_token_with_config(token, creds, oauth, config);
+        debug!("rspotify client initialized with OAuth refresh token");
         Ok(client)
     }
 
