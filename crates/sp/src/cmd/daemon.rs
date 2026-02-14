@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -8,6 +9,14 @@ use tracing::info;
 
 use crate::config::Config;
 use crate::paths::RuntimePaths;
+
+/// Outcome of spawning the daemon in the background.
+pub enum SpawnOutcome {
+    /// The daemon is ready and accepting connections.
+    Ready { pid: u32 },
+    /// The daemon was spawned but the socket did not appear within the timeout.
+    TimedOut { pid: u32 },
+}
 
 /// Start the daemon in the foreground.
 ///
@@ -25,6 +34,28 @@ pub async fn start(config: &Config) -> Result<()> {
 /// Launches `sp daemon start` as a detached child process, polls for the
 /// socket to appear (confirming initialization), and reports the result.
 pub fn start_detached() -> Result<()> {
+    match spawn_daemon_background()? {
+        SpawnOutcome::Ready { pid } => {
+            println!("daemon started (pid {pid})");
+        }
+        SpawnOutcome::TimedOut { pid } => {
+            println!("daemon spawned (pid {pid}) but not yet ready after 5 s");
+            println!("  check `sp daemon status` or logs for details");
+        }
+    }
+    Ok(())
+}
+
+/// Spawn the daemon as a detached background process and wait for it to
+/// become ready.
+///
+/// Returns [`SpawnOutcome::Ready`] if the socket appears within ~5 seconds,
+/// or [`SpawnOutcome::TimedOut`] if the process is running but the socket
+/// has not appeared yet. Returns an error if the child process exits
+/// immediately (e.g. due to a configuration error).
+///
+/// This is a blocking function — it polls with `std::thread::sleep`.
+pub fn spawn_daemon_background() -> Result<SpawnOutcome> {
     let runtime = RuntimePaths::resolve()?;
     let exe = std::env::current_exe().context("could not determine path to sp binary")?;
 
@@ -46,15 +77,12 @@ pub fn start_detached() -> Result<()> {
             bail!("daemon process exited immediately (exit status: {status})");
         }
         if runtime.socket.exists() {
-            println!("daemon started (pid {pid})");
-            return Ok(());
+            return Ok(SpawnOutcome::Ready { pid });
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(100));
     }
 
-    println!("daemon spawned (pid {pid}) but not yet ready after 5 s");
-    println!("  check `sp daemon status` or logs for details");
-    Ok(())
+    Ok(SpawnOutcome::TimedOut { pid })
 }
 
 /// Stop a running daemon by sending SIGTERM.

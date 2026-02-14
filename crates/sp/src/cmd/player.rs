@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use sp_client::Client;
@@ -17,14 +18,57 @@ use sp_protocol::Request;
 use sp_protocol::Response;
 use sp_protocol::ResponseError;
 
+use crate::cmd::daemon::SpawnOutcome;
+use crate::config;
 use crate::paths::RuntimePaths;
 
+/// Connect to the daemon, auto-starting it if configured and needed.
+///
+/// 1. Tries to connect to the existing daemon socket.
+/// 2. If that fails and `daemon.auto_start` is `true` (the default),
+///    spawns the daemon in the background and retries the connection.
+/// 3. If auto-start is disabled, returns an error with a hint.
 async fn connect() -> Result<Client> {
     let runtime = RuntimePaths::resolve()?;
+
+    // Fast path: daemon is already running.
+    let connect_err = match Client::connect(&runtime.socket).await {
+        Ok(client) => return Ok(client),
+        Err(e) => e,
+    };
+
+    // Daemon not reachable — check whether we should auto-start.
+    if !config::load_auto_start() {
+        return Err(match connect_err {
+            ClientError::Connect { path, source } => anyhow::anyhow!(
+                "could not connect to daemon at {}: {source}\n\n\
+                 hint: is the daemon running? start it with `sp daemon start`",
+                path.display()
+            ),
+            other => other.into(),
+        });
+    }
+
+    // Auto-start the daemon in the background.
+    eprintln!("starting daemon...");
+    let outcome = tokio::task::spawn_blocking(super::daemon::spawn_daemon_background)
+        .await
+        .context("daemon spawn task panicked")??;
+
+    match outcome {
+        SpawnOutcome::Ready { .. } => {}
+        SpawnOutcome::TimedOut { pid } => {
+            bail!(
+                "auto-started daemon (pid {pid}) but it did not become ready in time\n\n\
+                 hint: check `sp daemon status` or logs for details"
+            );
+        }
+    }
+
+    // Connect to the newly started daemon.
     Client::connect(&runtime.socket).await.map_err(|e| match e {
         ClientError::Connect { path, source } => anyhow::anyhow!(
-            "could not connect to daemon at {}: {source}\n\n\
-                 hint: is the daemon running? start it with `sp daemon start`",
+            "auto-started daemon but could not connect at {}: {source}",
             path.display()
         ),
         other => other.into(),

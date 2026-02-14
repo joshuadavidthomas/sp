@@ -328,9 +328,9 @@ Connect clients to the daemon over the Unix socket. CLI commands work.
 
 ### 2.3 Auto-start daemon
 
-- [ ] Check for running daemon (socket exists, responds to ping)
-- [ ] If not running and `auto_start = true`, start daemon in background
-- [ ] Wait for socket to become available before sending command
+- [x] Check for running daemon (socket exists, responds to ping)
+- [x] If not running and `auto_start = true`, start daemon in background
+- [x] Wait for socket to become available before sending command
 
 #### 2.1 Tests
 
@@ -340,15 +340,15 @@ Connect clients to the daemon over the Unix socket. CLI commands work.
 
 #### 2.3 Tests
 
-- [ ] Auto-start spawns daemon when socket missing and `auto_start = true`
-- [ ] Auto-start skips when daemon already running
+- [x] Auto-start spawns daemon when socket missing and `auto_start = true`
+- [x] Auto-start skips when daemon already running
 
 ### 2.4 Verify
 
 - [x] `sp status` prints current track
 - [x] `sp next` skips to next track
 - [x] `sp play` toggles playback
-- [ ] Commands auto-start daemon if not running
+- [x] Commands auto-start daemon if not running
 
 ## Phase 3: TUI sees music
 
