@@ -45,7 +45,24 @@ fn main() -> Result<()> {
             DaemonCommand::Stop => cmd::daemon::stop(),
             DaemonCommand::Status => cmd::daemon::status(),
         },
+        Command::Play => run_async(cmd::player::play()),
+        Command::Next => run_async(cmd::player::next()),
+        Command::Prev => run_async(cmd::player::prev()),
+        Command::Status => run_async(cmd::player::status()),
+        Command::Search { query } => run_async(cmd::player::search(&query.join(" "))),
+        Command::Queue => run_async(cmd::player::queue()),
+        Command::Volume { level } => run_async(cmd::player::volume(level)),
+        Command::Devices => run_async(cmd::player::devices()),
+        Command::Transfer { device } => run_async(cmd::player::transfer(&device)),
     }
+}
+
+/// Build a tokio runtime and block on an async future.
+fn run_async<F: std::future::Future<Output = Result<()>>>(fut: F) -> Result<()> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(fut)
 }
 
 fn init_tracing() {

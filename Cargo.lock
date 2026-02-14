@@ -3189,6 +3189,7 @@ dependencies = [
  "sp-client",
  "sp-core",
  "sp-daemon",
+ "sp-protocol",
  "sp-spotify",
  "sp-tui",
  "tempfile",

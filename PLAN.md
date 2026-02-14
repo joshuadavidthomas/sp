@@ -311,20 +311,20 @@ Connect clients to the daemon over the Unix socket. CLI commands work.
 
 ### 2.2 CLI subcommands
 
-- [ ] `sp play` — toggle play/pause
-- [ ] `sp next` / `sp prev` — skip tracks
-- [ ] `sp status` — print current track info
-- [ ] `sp search <query>` — search and print results
-- [ ] `sp queue` — print current queue
-- [ ] `sp volume [0-100]` — get or set volume
-- [ ] `sp devices` — list Spotify Connect devices
-- [ ] `sp transfer <device>` — transfer playback
+- [x] `sp play` — toggle play/pause
+- [x] `sp next` / `sp prev` — skip tracks
+- [x] `sp status` — print current track info
+- [x] `sp search <query>` — search and print results
+- [x] `sp queue` — print current queue
+- [x] `sp volume [0-100]` — get or set volume
+- [x] `sp devices` — list Spotify Connect devices
+- [x] `sp transfer <device>` — transfer playback
 
 #### 2.2 Tests
 
-- [ ] Each CLI subcommand parses correctly
-- [ ] `sp volume` with no arg prints current volume; with arg sets it
-- [ ] `sp search` requires a query argument
+- [x] Each CLI subcommand parses correctly
+- [x] `sp volume` with no arg prints current volume; with arg sets it
+- [x] `sp search` requires a query argument
 
 ### 2.3 Auto-start daemon
 

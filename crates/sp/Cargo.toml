@@ -15,6 +15,7 @@ tempfile = { workspace = true }
 sp-client = { workspace = true }
 sp-core = { workspace = true }
 sp-daemon = { workspace = true }
+sp-protocol = { workspace = true }
 sp-spotify = { workspace = true }
 sp-tui = { workspace = true }
 

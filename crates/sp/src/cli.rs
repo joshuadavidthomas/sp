@@ -20,6 +20,35 @@ pub enum Command {
         #[command(subcommand)]
         command: DaemonCommand,
     },
+    /// Toggle play/pause.
+    Play,
+    /// Skip to the next track.
+    Next,
+    /// Go back to the previous track.
+    Prev,
+    /// Show current playback status.
+    Status,
+    /// Search for tracks.
+    Search {
+        /// Search query.
+        #[arg(required = true, num_args = 1..)]
+        query: Vec<String>,
+    },
+    /// Show the playback queue.
+    Queue,
+    /// Get or set the volume (0–100).
+    Volume {
+        /// Volume level to set. Omit to show current volume.
+        #[arg(value_parser = clap::value_parser!(u8).range(0..=100))]
+        level: Option<u8>,
+    },
+    /// List available playback devices.
+    Devices,
+    /// Transfer playback to a device.
+    Transfer {
+        /// Device name or ID.
+        device: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -162,5 +191,104 @@ mod tests {
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidSubcommand);
+    }
+
+    #[test]
+    fn parse_play() {
+        let cli = Cli::try_parse_from(["sp", "play"]).unwrap();
+        assert!(matches!(cli.command, Command::Play));
+    }
+
+    #[test]
+    fn parse_next() {
+        let cli = Cli::try_parse_from(["sp", "next"]).unwrap();
+        assert!(matches!(cli.command, Command::Next));
+    }
+
+    #[test]
+    fn parse_prev() {
+        let cli = Cli::try_parse_from(["sp", "prev"]).unwrap();
+        assert!(matches!(cli.command, Command::Prev));
+    }
+
+    #[test]
+    fn parse_status() {
+        let cli = Cli::try_parse_from(["sp", "status"]).unwrap();
+        assert!(matches!(cli.command, Command::Status));
+    }
+
+    #[test]
+    fn parse_search_single_word() {
+        let cli = Cli::try_parse_from(["sp", "search", "hello"]).unwrap();
+        match cli.command {
+            Command::Search { query } => assert_eq!(query, vec!["hello"]),
+            other => panic!("expected Search, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_search_multiple_words() {
+        let cli = Cli::try_parse_from(["sp", "search", "hello", "world"]).unwrap();
+        match cli.command {
+            Command::Search { query } => assert_eq!(query, vec!["hello", "world"]),
+            other => panic!("expected Search, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn search_requires_query() {
+        let result = Cli::try_parse_from(["sp", "search"]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn parse_queue() {
+        let cli = Cli::try_parse_from(["sp", "queue"]).unwrap();
+        assert!(matches!(cli.command, Command::Queue));
+    }
+
+    #[test]
+    fn parse_volume_no_arg() {
+        let cli = Cli::try_parse_from(["sp", "volume"]).unwrap();
+        match cli.command {
+            Command::Volume { level } => assert!(level.is_none()),
+            other => panic!("expected Volume, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parse_volume_with_level() {
+        let cli = Cli::try_parse_from(["sp", "volume", "75"]).unwrap();
+        match cli.command {
+            Command::Volume { level } => assert_eq!(level, Some(75)),
+            other => panic!("expected Volume, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn volume_rejects_over_100() {
+        let result = Cli::try_parse_from(["sp", "volume", "150"]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn parse_devices() {
+        let cli = Cli::try_parse_from(["sp", "devices"]).unwrap();
+        assert!(matches!(cli.command, Command::Devices));
+    }
+
+    #[test]
+    fn parse_transfer() {
+        let cli = Cli::try_parse_from(["sp", "transfer", "Living Room Speaker"]).unwrap();
+        match cli.command {
+            Command::Transfer { device } => assert_eq!(device, "Living Room Speaker"),
+            other => panic!("expected Transfer, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn transfer_requires_device() {
+        let result = Cli::try_parse_from(["sp", "transfer"]);
+        assert!(result.is_err());
     }
 }
