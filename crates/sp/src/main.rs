@@ -13,11 +13,32 @@ use crate::cli::Cli;
 use crate::cli::Command;
 use crate::cli::DaemonCommand;
 use crate::config::Config;
+use crate::paths::RuntimePaths;
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        None => launch_tui(cli.fullscreen),
+        Some(command) => run_command(command),
+    }
+}
+
+/// Launch the TUI as the default action.
+fn launch_tui(fullscreen: bool) -> Result<()> {
+    let runtime = RuntimePaths::resolve()?;
+
+    if fullscreen {
+        sp_tui::run_fullscreen(runtime.socket)?;
+    } else {
+        sp_tui::run_inline(runtime.socket)?;
+    }
+    Ok(())
+}
+
+/// Dispatch an explicit subcommand.
+fn run_command(command: Command) -> Result<()> {
+    match command {
         Command::Auth { command } => {
             let config = Config::load()?;
             match command {

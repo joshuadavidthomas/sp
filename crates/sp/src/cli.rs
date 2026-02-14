@@ -4,8 +4,13 @@ use clap::Subcommand;
 #[derive(Debug, Parser)]
 #[command(name = "sp", about = "Spotify TUI client", version)]
 pub struct Cli {
+    /// Subcommand to run. If omitted, launches the TUI.
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
+
+    /// Run TUI in fullscreen mode (alternate screen buffer).
+    #[arg(long, global = true)]
+    pub fullscreen: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -85,9 +90,9 @@ mod tests {
     fn parse_daemon_start() {
         let cli = Cli::try_parse_from(["sp", "daemon", "start"]).unwrap();
         match cli.command {
-            Command::Daemon {
+            Some(Command::Daemon {
                 command: DaemonCommand::Start { detach },
-            } => assert!(!detach),
+            }) => assert!(!detach),
             other => panic!("expected Daemon Start, got {other:?}"),
         }
     }
@@ -96,9 +101,9 @@ mod tests {
     fn parse_daemon_start_detach_short() {
         let cli = Cli::try_parse_from(["sp", "daemon", "start", "-d"]).unwrap();
         match cli.command {
-            Command::Daemon {
+            Some(Command::Daemon {
                 command: DaemonCommand::Start { detach },
-            } => assert!(detach),
+            }) => assert!(detach),
             other => panic!("expected Daemon Start with detach, got {other:?}"),
         }
     }
@@ -107,9 +112,9 @@ mod tests {
     fn parse_daemon_start_detach_long() {
         let cli = Cli::try_parse_from(["sp", "daemon", "start", "--detach"]).unwrap();
         match cli.command {
-            Command::Daemon {
+            Some(Command::Daemon {
                 command: DaemonCommand::Start { detach },
-            } => assert!(detach),
+            }) => assert!(detach),
             other => panic!("expected Daemon Start with detach, got {other:?}"),
         }
     }
@@ -119,9 +124,9 @@ mod tests {
         let cli = Cli::try_parse_from(["sp", "daemon", "stop"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Daemon {
+            Some(Command::Daemon {
                 command: DaemonCommand::Stop,
-            }
+            })
         ));
     }
 
@@ -130,9 +135,9 @@ mod tests {
         let cli = Cli::try_parse_from(["sp", "daemon", "status"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Daemon {
+            Some(Command::Daemon {
                 command: DaemonCommand::Status,
-            }
+            })
         ));
     }
 
@@ -141,9 +146,9 @@ mod tests {
         let cli = Cli::try_parse_from(["sp", "auth", "login"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Auth {
+            Some(Command::Auth {
                 command: AuthCommand::Login,
-            }
+            })
         ));
     }
 
@@ -152,9 +157,9 @@ mod tests {
         let cli = Cli::try_parse_from(["sp", "auth", "logout"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Auth {
+            Some(Command::Auth {
                 command: AuthCommand::Logout,
-            }
+            })
         ));
     }
 
@@ -163,9 +168,9 @@ mod tests {
         let cli = Cli::try_parse_from(["sp", "auth", "status"]).unwrap();
         assert!(matches!(
             cli.command,
-            Command::Auth {
+            Some(Command::Auth {
                 command: AuthCommand::Status,
-            }
+            })
         ));
     }
 
@@ -175,6 +180,20 @@ mod tests {
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert_eq!(err.kind(), ErrorKind::InvalidSubcommand);
+    }
+
+    #[test]
+    fn no_subcommand_launches_tui() {
+        let cli = Cli::try_parse_from(["sp"]).unwrap();
+        assert!(cli.command.is_none());
+        assert!(!cli.fullscreen);
+    }
+
+    #[test]
+    fn fullscreen_flag() {
+        let cli = Cli::try_parse_from(["sp", "--fullscreen"]).unwrap();
+        assert!(cli.command.is_none());
+        assert!(cli.fullscreen);
     }
 
     #[test]
@@ -196,32 +215,32 @@ mod tests {
     #[test]
     fn parse_play() {
         let cli = Cli::try_parse_from(["sp", "play"]).unwrap();
-        assert!(matches!(cli.command, Command::Play));
+        assert!(matches!(cli.command, Some(Command::Play)));
     }
 
     #[test]
     fn parse_next() {
         let cli = Cli::try_parse_from(["sp", "next"]).unwrap();
-        assert!(matches!(cli.command, Command::Next));
+        assert!(matches!(cli.command, Some(Command::Next)));
     }
 
     #[test]
     fn parse_prev() {
         let cli = Cli::try_parse_from(["sp", "prev"]).unwrap();
-        assert!(matches!(cli.command, Command::Prev));
+        assert!(matches!(cli.command, Some(Command::Prev)));
     }
 
     #[test]
     fn parse_status() {
         let cli = Cli::try_parse_from(["sp", "status"]).unwrap();
-        assert!(matches!(cli.command, Command::Status));
+        assert!(matches!(cli.command, Some(Command::Status)));
     }
 
     #[test]
     fn parse_search_single_word() {
         let cli = Cli::try_parse_from(["sp", "search", "hello"]).unwrap();
         match cli.command {
-            Command::Search { query } => assert_eq!(query, vec!["hello"]),
+            Some(Command::Search { query }) => assert_eq!(query, vec!["hello"]),
             other => panic!("expected Search, got {other:?}"),
         }
     }
@@ -230,7 +249,7 @@ mod tests {
     fn parse_search_multiple_words() {
         let cli = Cli::try_parse_from(["sp", "search", "hello", "world"]).unwrap();
         match cli.command {
-            Command::Search { query } => assert_eq!(query, vec!["hello", "world"]),
+            Some(Command::Search { query }) => assert_eq!(query, vec!["hello", "world"]),
             other => panic!("expected Search, got {other:?}"),
         }
     }
@@ -244,14 +263,14 @@ mod tests {
     #[test]
     fn parse_queue() {
         let cli = Cli::try_parse_from(["sp", "queue"]).unwrap();
-        assert!(matches!(cli.command, Command::Queue));
+        assert!(matches!(cli.command, Some(Command::Queue)));
     }
 
     #[test]
     fn parse_volume_no_arg() {
         let cli = Cli::try_parse_from(["sp", "volume"]).unwrap();
         match cli.command {
-            Command::Volume { level } => assert!(level.is_none()),
+            Some(Command::Volume { level }) => assert!(level.is_none()),
             other => panic!("expected Volume, got {other:?}"),
         }
     }
@@ -260,7 +279,7 @@ mod tests {
     fn parse_volume_with_level() {
         let cli = Cli::try_parse_from(["sp", "volume", "75"]).unwrap();
         match cli.command {
-            Command::Volume { level } => assert_eq!(level, Some(75)),
+            Some(Command::Volume { level }) => assert_eq!(level, Some(75)),
             other => panic!("expected Volume, got {other:?}"),
         }
     }
@@ -274,14 +293,14 @@ mod tests {
     #[test]
     fn parse_devices() {
         let cli = Cli::try_parse_from(["sp", "devices"]).unwrap();
-        assert!(matches!(cli.command, Command::Devices));
+        assert!(matches!(cli.command, Some(Command::Devices)));
     }
 
     #[test]
     fn parse_transfer() {
         let cli = Cli::try_parse_from(["sp", "transfer", "Living Room Speaker"]).unwrap();
         match cli.command {
-            Command::Transfer { device } => assert_eq!(device, "Living Room Speaker"),
+            Some(Command::Transfer { device }) => assert_eq!(device, "Living Room Speaker"),
             other => panic!("expected Transfer, got {other:?}"),
         }
     }

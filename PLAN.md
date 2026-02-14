@@ -365,14 +365,14 @@ The TUI connects to the daemon and displays playback state. All interaction goes
 
 ftui has its own synchronous event loop (Elm architecture). sp-client is async (tokio). These need to be bridged:
 
-- [ ] Determine integration pattern — `Cmd::perform` with async futures, or tokio runtime on background thread with channels into ftui messages
-- [ ] Prototype the bridge and verify events flow without blocking the UI loop
+- [x] Determine integration pattern — tokio multi-thread runtime with `Handle::block_on()` from ftui's background threads. `DaemonBridge` struct (clonable, holds socket path + Handle) for `Cmd::task` closures. Each request creates a short-lived client connection (Unix sockets are cheap). Event subscription uses a persistent connection via ftui's `Subscription` trait.
+- [x] Prototype the bridge and verify events flow without blocking the UI loop
 
 ### 3.3 Daemon event wiring
 
-- [ ] sp-client event stream mapped into ftui messages
-- [ ] StateChanged → update playback display
-- [ ] Progress → update progress bar
+- [x] sp-client event stream mapped into ftui messages
+- [x] StateChanged → update playback display
+- [x] Progress → update progress bar
 
 ### 3.4 Now Playing view
 

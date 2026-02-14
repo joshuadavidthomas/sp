@@ -1,0 +1,81 @@
+use std::path::PathBuf;
+
+use ftui::Cmd;
+use sp_client::Client;
+use sp_core::PlayState;
+use sp_core::Volume;
+use sp_protocol::Request;
+use sp_protocol::Response;
+use tokio::runtime::Handle;
+
+use crate::msg::Msg;
+
+/// Bridge between ftui's synchronous event loop and the async sp-client.
+///
+/// Holds a tokio runtime handle and the daemon socket path. Clonable for
+/// use in [`Cmd::task`] closures and subscriptions.
+///
+/// Each request creates a short-lived client connection. Unix socket
+/// connections are cheap (~microseconds), and the daemon supports
+/// multiple concurrent clients. The event subscription maintains
+/// its own persistent connection separately.
+#[derive(Clone)]
+pub struct DaemonBridge {
+    pub(crate) socket_path: PathBuf,
+    pub(crate) handle: Handle,
+}
+
+impl DaemonBridge {
+    /// Create a new bridge with the given socket path and tokio handle.
+    pub fn new(socket_path: PathBuf, handle: Handle) -> Self {
+        Self {
+            socket_path,
+            handle,
+        }
+    }
+
+    /// Send a request to the daemon, blocking the calling thread.
+    ///
+    /// Creates a short-lived client connection, sends the request,
+    /// and returns the response.
+    fn request(&self, request: Request) -> Result<Response, sp_client::ClientError> {
+        self.handle.block_on(async {
+            let client = Client::connect(&self.socket_path).await?;
+            client.request(request).await
+        })
+    }
+
+    /// Fetch current playback state from the daemon.
+    fn get_state(&self) -> Result<PlayState, String> {
+        match self.request(Request::GetState) {
+            Ok(Response::State(state)) => Ok(state),
+            Ok(other) => Err(format!("unexpected response: {other:?}")),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Create a command that fetches the current playback state.
+    pub fn cmd_get_state(&self) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(move || match bridge.get_state() {
+            Ok(state) => Msg::GotState(Box::new(state)),
+            Err(e) => Msg::CommandFailed(e),
+        })
+    }
+
+    /// Create a command that sends a fire-and-forget request to the daemon.
+    ///
+    /// Returns [`Msg::CommandOk`] on success, [`Msg::CommandFailed`] on error.
+    pub fn cmd_fire_and_forget(&self, request: Request) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(move || match bridge.request(request) {
+            Ok(_) => Msg::CommandOk,
+            Err(e) => Msg::CommandFailed(e.to_string()),
+        })
+    }
+
+    /// Create a command to set the volume.
+    pub fn cmd_set_volume(&self, volume: Volume) -> Cmd<Msg> {
+        self.cmd_fire_and_forget(Request::SetVolume { volume })
+    }
+}

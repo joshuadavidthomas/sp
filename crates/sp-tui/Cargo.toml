@@ -11,6 +11,9 @@ workspace = true
 [dependencies]
 sp-client = { workspace = true }
 sp-core = { workspace = true }
+sp-protocol = { workspace = true }
 
 ftui = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }

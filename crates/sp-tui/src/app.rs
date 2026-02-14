@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use ftui::Cmd;
@@ -8,6 +9,7 @@ use ftui::Style;
 use ftui::layout::Constraint;
 use ftui::layout::Flex;
 use ftui::layout::Rect;
+use ftui::runtime::subscription::Subscription;
 use ftui::widgets::Widget;
 use ftui::widgets::paragraph::Paragraph;
 use sp_core::PlayState;
@@ -15,8 +17,12 @@ use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 use sp_core::Volume;
+use sp_protocol::Request;
+use tokio::runtime::Handle;
 
+use crate::bridge::DaemonBridge;
 use crate::msg::Msg;
+use crate::subscription::DaemonEventSub;
 
 /// Which top-level view the TUI is showing.
 ///
@@ -42,8 +48,8 @@ const VOLUME_STEP: u8 = 5;
 /// Application state for the TUI.
 ///
 /// Holds everything the `view()` function needs to render and everything
-/// `update()` needs to process messages. All daemon communication flows
-/// through [`sp_client::Client`] via ftui commands (Phase 3.2).
+/// `update()` needs to process messages. Daemon communication flows
+/// through [`DaemonBridge`] via ftui commands and subscriptions.
 pub struct TuiApp {
     /// Current playback state from the daemon, if known.
     playback: Option<PlayState>,
@@ -54,18 +60,24 @@ pub struct TuiApp {
     /// Terminal dimensions.
     term_width: u16,
     term_height: u16,
+    /// Bridge for daemon communication.
+    bridge: DaemonBridge,
 }
 
 impl TuiApp {
-    /// Create a new TUI app with default state.
+    /// Create a new TUI app connected to the daemon at `socket_path`.
+    ///
+    /// The `handle` must be a tokio multi-thread runtime handle that
+    /// outlives the TUI session (background tasks use `handle.block_on`).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(socket_path: PathBuf, handle: Handle) -> Self {
         Self {
             playback: None,
             view: ActiveView::NowPlaying,
             error: None,
             term_width: 80,
             term_height: 24,
+            bridge: DaemonBridge::new(socket_path, handle),
         }
     }
 
@@ -95,26 +107,18 @@ impl TuiApp {
     }
 }
 
-impl Default for TuiApp {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Model for TuiApp {
     type Message = Msg;
 
     fn init(&mut self) -> Cmd<Msg> {
-        // Phase 3.2: connect to daemon and fetch initial state.
-        Cmd::none()
+        // Fetch initial playback state from the daemon.
+        self.bridge.cmd_get_state()
     }
 
     fn update(&mut self, msg: Msg) -> Cmd<Msg> {
         match msg {
             Msg::Quit => Cmd::quit(),
 
-            // User playback actions — Phase 3.2 will send these as daemon requests.
-            // For now, apply optimistic local state updates where possible.
             Msg::TogglePlayPause => {
                 if let Some(ref mut state) = self.playback {
                     state.status = match state.status {
@@ -122,43 +126,45 @@ impl Model for TuiApp {
                         PlaybackStatus::Paused => PlaybackStatus::Playing,
                     };
                 }
-                // Phase 3.2: Cmd::Task to send Request::PlayPause
-                Cmd::none()
+                self.bridge.cmd_fire_and_forget(Request::PlayPause)
             }
-            Msg::NextTrack | Msg::PrevTrack => {
-                // Phase 3.2: Cmd::Task to send Request::Next / Request::Previous
-                Cmd::none()
-            }
+            Msg::NextTrack => self.bridge.cmd_fire_and_forget(Request::Next),
+            Msg::PrevTrack => self.bridge.cmd_fire_and_forget(Request::Previous),
             Msg::VolumeUp => {
                 if let Some(ref mut state) = self.playback {
                     state.volume = Self::volume_up(state.volume);
                 }
-                // Phase 3.2: Cmd::Task to send Request::SetVolume
-                Cmd::none()
+                let volume = self.playback.as_ref().map_or(Volume::new(50), |s| s.volume);
+                self.bridge.cmd_set_volume(volume)
             }
             Msg::VolumeDown => {
                 if let Some(ref mut state) = self.playback {
                     state.volume = Self::volume_down(state.volume);
                 }
-                // Phase 3.2: Cmd::Task to send Request::SetVolume
-                Cmd::none()
+                let volume = self.playback.as_ref().map_or(Volume::new(50), |s| s.volume);
+                self.bridge.cmd_set_volume(volume)
             }
             Msg::ToggleShuffle => {
-                if let Some(ref mut state) = self.playback {
+                let shuffle = if let Some(ref mut state) = self.playback {
                     state.shuffle = match state.shuffle {
                         ShuffleState::Off => ShuffleState::On,
                         ShuffleState::On => ShuffleState::Off,
                     };
-                }
-                // Phase 3.2: Cmd::Task to send Request::SetShuffle
-                Cmd::none()
+                    state.shuffle
+                } else {
+                    ShuffleState::Off
+                };
+                self.bridge
+                    .cmd_fire_and_forget(Request::SetShuffle { shuffle })
             }
             Msg::CycleRepeat => {
-                if let Some(ref mut state) = self.playback {
+                let mode = if let Some(ref mut state) = self.playback {
                     state.repeat = Self::next_repeat(state.repeat);
-                }
-                // Phase 3.2: Cmd::Task to send Request::SetRepeat
-                Cmd::none()
+                    state.repeat
+                } else {
+                    RepeatMode::Off
+                };
+                self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
             }
 
             // Daemon events and command results that carry state
@@ -185,7 +191,6 @@ impl Model for TuiApp {
                 if let Some(ref mut state) = self.playback
                     && state.status.is_playing()
                 {
-                    // Advance by ~1 second per tick (Phase 3.3 will use actual tick interval)
                     state.progress += Duration::from_secs(1);
                 }
                 Cmd::none()
@@ -215,6 +220,10 @@ impl Model for TuiApp {
                 Paragraph::new(label).render(area, frame);
             }
         }
+    }
+
+    fn subscriptions(&self) -> Vec<Box<dyn Subscription<Msg>>> {
+        vec![Box::new(DaemonEventSub::new(self.bridge.clone()))]
     }
 }
 
@@ -311,6 +320,8 @@ fn format_duration(d: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use sp_core::Album;
     use sp_core::AlbumId;
     use sp_core::Artist;
@@ -319,6 +330,24 @@ mod tests {
     use sp_core::TrackId;
 
     use super::*;
+
+    /// Shared tokio runtime for tests. The runtime stays alive for the
+    /// duration of the test suite. Cmd::task closures are never executed
+    /// in these tests — we only test state transitions.
+    static TEST_RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap()
+    });
+
+    fn test_app() -> TuiApp {
+        TuiApp::new(
+            PathBuf::from("/tmp/sp-test.sock"),
+            TEST_RUNTIME.handle().clone(),
+        )
+    }
 
     fn sample_track() -> Track {
         Track {
@@ -351,7 +380,7 @@ mod tests {
 
     #[test]
     fn new_app_has_no_playback() {
-        let app = TuiApp::new();
+        let app = test_app();
         assert!(app.playback.is_none());
         assert_eq!(app.view, ActiveView::NowPlaying);
         assert!(app.error.is_none());
@@ -359,14 +388,14 @@ mod tests {
 
     #[test]
     fn update_quit_returns_quit_cmd() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         let cmd = app.update(Msg::Quit);
         assert!(matches!(cmd, Cmd::Quit));
     }
 
     #[test]
     fn toggle_play_pause_flips_status() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.playback = Some(sample_play_state());
 
         app.update(Msg::TogglePlayPause);
@@ -384,14 +413,14 @@ mod tests {
 
     #[test]
     fn toggle_play_pause_without_playback_is_noop() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.update(Msg::TogglePlayPause);
         assert!(app.playback.is_none());
     }
 
     #[test]
     fn volume_up_increases_by_step() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.playback = Some(sample_play_state());
 
         app.update(Msg::VolumeUp);
@@ -400,7 +429,7 @@ mod tests {
 
     #[test]
     fn volume_down_decreases_by_step() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.playback = Some(sample_play_state());
 
         app.update(Msg::VolumeDown);
@@ -409,7 +438,7 @@ mod tests {
 
     #[test]
     fn volume_clamps_at_100() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         let mut state = sample_play_state();
         state.volume = Volume::new(98);
         app.playback = Some(state);
@@ -420,7 +449,7 @@ mod tests {
 
     #[test]
     fn volume_clamps_at_0() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         let mut state = sample_play_state();
         state.volume = Volume::new(2);
         app.playback = Some(state);
@@ -431,7 +460,7 @@ mod tests {
 
     #[test]
     fn toggle_shuffle() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.playback = Some(sample_play_state());
 
         app.update(Msg::ToggleShuffle);
@@ -443,7 +472,7 @@ mod tests {
 
     #[test]
     fn cycle_repeat_mode() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.playback = Some(sample_play_state());
 
         app.update(Msg::CycleRepeat);
@@ -458,7 +487,7 @@ mod tests {
 
     #[test]
     fn state_changed_updates_playback() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         let state = sample_play_state();
         app.update(Msg::StateChanged(Box::new(state.clone())));
 
@@ -468,7 +497,7 @@ mod tests {
 
     #[test]
     fn state_changed_clears_error() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.error = Some("some error".to_string());
         app.update(Msg::StateChanged(Box::new(sample_play_state())));
 
@@ -477,7 +506,7 @@ mod tests {
 
     #[test]
     fn daemon_shutdown_clears_playback() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.playback = Some(sample_play_state());
         app.update(Msg::DaemonShutdown);
 
@@ -487,14 +516,14 @@ mod tests {
 
     #[test]
     fn command_failed_sets_error() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.update(Msg::CommandFailed("oops".to_string()));
         assert_eq!(app.error.as_deref(), Some("oops"));
     }
 
     #[test]
     fn command_ok_clears_error() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.error = Some("old error".to_string());
         app.update(Msg::CommandOk);
         assert!(app.error.is_none());
@@ -502,7 +531,7 @@ mod tests {
 
     #[test]
     fn tick_advances_progress_when_playing() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.playback = Some(sample_play_state());
 
         app.update(Msg::Tick);
@@ -514,7 +543,7 @@ mod tests {
 
     #[test]
     fn tick_does_not_advance_when_paused() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         let mut state = sample_play_state();
         state.status = PlaybackStatus::Paused;
         app.playback = Some(state);
@@ -528,7 +557,7 @@ mod tests {
 
     #[test]
     fn resize_updates_dimensions() {
-        let mut app = TuiApp::new();
+        let mut app = test_app();
         app.update(Msg::Resized {
             width: 120,
             height: 40,
@@ -550,5 +579,45 @@ mod tests {
         assert_eq!(TuiApp::next_repeat(RepeatMode::Off), RepeatMode::Context);
         assert_eq!(TuiApp::next_repeat(RepeatMode::Context), RepeatMode::Track);
         assert_eq!(TuiApp::next_repeat(RepeatMode::Track), RepeatMode::Off);
+    }
+
+    #[test]
+    fn init_returns_get_state_command() {
+        let mut app = test_app();
+        let cmd = app.init();
+        // init() should return a Task command (get initial state)
+        assert!(matches!(cmd, Cmd::Task(..)));
+    }
+
+    #[test]
+    fn user_actions_return_task_commands() {
+        let mut app = test_app();
+        app.playback = Some(sample_play_state());
+
+        assert!(matches!(app.update(Msg::TogglePlayPause), Cmd::Task(..)));
+        assert!(matches!(app.update(Msg::NextTrack), Cmd::Task(..)));
+        assert!(matches!(app.update(Msg::PrevTrack), Cmd::Task(..)));
+        assert!(matches!(app.update(Msg::VolumeUp), Cmd::Task(..)));
+        assert!(matches!(app.update(Msg::VolumeDown), Cmd::Task(..)));
+        assert!(matches!(app.update(Msg::ToggleShuffle), Cmd::Task(..)));
+        assert!(matches!(app.update(Msg::CycleRepeat), Cmd::Task(..)));
+    }
+
+    #[test]
+    fn daemon_events_return_none_cmd() {
+        let mut app = test_app();
+
+        assert!(matches!(
+            app.update(Msg::StateChanged(Box::new(sample_play_state()))),
+            Cmd::None
+        ));
+        assert!(matches!(app.update(Msg::CommandOk), Cmd::None));
+        assert!(matches!(
+            app.update(Msg::CommandFailed("err".to_string())),
+            Cmd::None
+        ));
+        assert!(matches!(app.update(Msg::DaemonShutdown), Cmd::None));
+        assert!(matches!(app.update(Msg::Tick), Cmd::None));
+        assert!(matches!(app.update(Msg::Ignored), Cmd::None));
     }
 }
