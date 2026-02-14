@@ -3175,6 +3175,7 @@ dependencies = [
  "anyhow",
  "clap",
  "dirs",
+ "libc",
  "sp-client",
  "sp-core",
  "sp-daemon",

@@ -280,16 +280,16 @@ File-based tests (tempfile):
 
 ### 1.6 sp binary (daemon subcommand)
 
-- [ ] `sp daemon start` — run daemon in foreground
-- [ ] `sp daemon start -d` — fork to background
-- [ ] `sp daemon stop` — send shutdown signal
-- [ ] `sp daemon status` — check PID file and socket
+- [x] `sp daemon start` — run daemon in foreground
+- [x] `sp daemon start -d` — fork to background
+- [x] `sp daemon stop` — send shutdown signal
+- [x] `sp daemon status` — check PID file and socket
 
 #### 1.6 Tests
 
-- [ ] CLI argument parsing: `sp daemon start`, `sp daemon stop`, `sp daemon status`
-- [ ] `sp daemon start -d` flag recognized
-- [ ] Unknown subcommands produce error
+- [x] CLI argument parsing: `sp daemon start`, `sp daemon stop`, `sp daemon status`
+- [x] `sp daemon start -d` flag recognized
+- [x] Unknown subcommands produce error
 
 ### 1.7 Verify
 
