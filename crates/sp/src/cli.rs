@@ -10,11 +10,26 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Manage authentication with music providers.
+    Auth {
+        #[command(subcommand)]
+        command: AuthCommand,
+    },
     /// Manage the background daemon.
     Daemon {
         #[command(subcommand)]
         command: DaemonCommand,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AuthCommand {
+    /// Log in to a music provider.
+    Login,
+    /// Log out of a music provider.
+    Logout,
+    /// Show authentication status.
+    Status,
 }
 
 #[derive(Debug, Subcommand)]
@@ -90,6 +105,47 @@ mod tests {
                 command: DaemonCommand::Status,
             }
         ));
+    }
+
+    #[test]
+    fn parse_auth_login() {
+        let cli = Cli::try_parse_from(["sp", "auth", "login"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Auth {
+                command: AuthCommand::Login,
+            }
+        ));
+    }
+
+    #[test]
+    fn parse_auth_logout() {
+        let cli = Cli::try_parse_from(["sp", "auth", "logout"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Auth {
+                command: AuthCommand::Logout,
+            }
+        ));
+    }
+
+    #[test]
+    fn parse_auth_status() {
+        let cli = Cli::try_parse_from(["sp", "auth", "status"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Auth {
+                command: AuthCommand::Status,
+            }
+        ));
+    }
+
+    #[test]
+    fn unknown_auth_subcommand_produces_error() {
+        let result = Cli::try_parse_from(["sp", "auth", "refresh"]);
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidSubcommand);
     }
 
     #[test]
