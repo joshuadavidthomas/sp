@@ -345,9 +345,9 @@ Connect clients to the daemon over the Unix socket. CLI commands work.
 
 ### 2.4 Verify
 
-- [ ] `sp status` prints current track
-- [ ] `sp next` skips to next track
-- [ ] `sp play` toggles playback
+- [x] `sp status` prints current track
+- [x] `sp next` skips to next track
+- [x] `sp play` toggles playback
 - [ ] Commands auto-start daemon if not running
 
 ## Phase 3: TUI sees music
