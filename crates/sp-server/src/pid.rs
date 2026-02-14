@@ -51,8 +51,22 @@ impl PidFile {
         }
     }
 
+    /// Check if a process is alive using `kill(pid, 0)`.
+    ///
+    /// POSIX-portable — works on Linux, macOS, and BSDs.
+    /// Sending signal 0 performs permission checks without actually
+    /// delivering a signal. Returns `true` if the process exists
+    /// (even if owned by another user, since EPERM still means alive).
     fn process_alive(pid: u32) -> bool {
-        Path::new(&format!("/proc/{pid}")).exists()
+        // SAFETY: kill(pid, 0) sends no signal; it only checks
+        // whether the process exists.
+        let ret = unsafe { libc::kill(pid.cast_signed(), 0) };
+        if ret == 0 {
+            return true;
+        }
+        // EPERM means the process exists but we lack permission to
+        // signal it — still alive.
+        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
 }
 

@@ -200,13 +200,13 @@ mod tests {
     use sp_protocol::Message;
     use sp_protocol::Request;
     use sp_protocol::Response;
+    use sp_test::MockProvider;
     use tokio::io::AsyncBufReadExt;
     use tokio::io::AsyncWriteExt;
     use tokio::io::BufReader;
     use tokio::net::UnixStream;
 
     use super::*;
-    use crate::testutil::MockProvider;
 
     async fn start_server(
         dir: &tempfile::TempDir,

@@ -118,9 +118,9 @@ mod tests {
     use sp_core::ShuffleState;
     use sp_core::Volume;
     use sp_protocol::ResponseError;
+    use sp_test::MockProvider;
 
     use super::*;
-    use crate::testutil::MockProvider;
 
     #[tokio::test]
     async fn ping_returns_pong() {

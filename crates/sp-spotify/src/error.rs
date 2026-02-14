@@ -1,5 +1,3 @@
-use std::fmt;
-
 /// Errors produced by the Spotify provider.
 #[derive(Debug, thiserror::Error)]
 pub enum SpotifyError {
@@ -21,7 +19,7 @@ pub enum SpotifyError {
     #[error("web API error: {reason}")]
     WebApi { reason: String },
 
-    #[error("{}", format_no_audio_backend(name.as_ref()))]
+    #[error("{}", format_no_audio_backend(name.as_deref()))]
     NoAudioBackend { name: Option<String> },
 
     #[error("mixer error: {reason}")]
@@ -37,9 +35,9 @@ pub enum SpotifyError {
     },
 }
 
-fn format_no_audio_backend(name: Option<&String>) -> String {
+fn format_no_audio_backend(name: Option<&str>) -> String {
     match name {
-        Some(n) => fmt::format(format_args!("no audio backend found: {n}")),
+        Some(n) => format!("no audio backend found: {n}"),
         None => "no audio backend found".to_string(),
     }
 }

@@ -41,7 +41,7 @@ pub struct Playlist {
     pub tracks: Vec<Track>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayState {
     pub track: Option<Track>,
     pub status: PlaybackStatus,

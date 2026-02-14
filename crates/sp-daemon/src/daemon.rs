@@ -139,6 +139,7 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
     use sp_core::PlaybackStatus;
@@ -149,6 +150,8 @@ mod tests {
     use sp_protocol::Message;
     use sp_protocol::Request;
     use sp_protocol::Response;
+    use sp_protocol::ResponseError;
+    use sp_test::MockProvider;
     use tokio::io::AsyncBufReadExt;
     use tokio::io::AsyncWriteExt;
     use tokio::io::BufReader;
@@ -156,7 +159,6 @@ mod tests {
     use tokio::sync::oneshot;
 
     use super::*;
-    use crate::testutil::MockProvider;
 
     async fn wait_for_socket(path: &std::path::Path) {
         for _ in 0..50 {
@@ -345,6 +347,54 @@ mod tests {
             }
             other => panic!("expected State response, got {other:?}"),
         }
+
+        shutdown_tx.send(()).unwrap();
+        daemon_task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn provider_error_propagated_to_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket_path = dir.path().join("test.sock");
+        let pid_path = dir.path().join("test.pid");
+
+        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let shutdown = async {
+            let _ = shutdown_rx.await;
+        };
+
+        // Use Arc so we can set_fail after the daemon has started
+        let provider = Arc::new(MockProvider::new());
+        let daemon = Daemon::new(Arc::clone(&provider), socket_path.clone(), pid_path.clone());
+        let daemon_task = tokio::spawn(async move { daemon.run_until(shutdown).await });
+
+        wait_for_socket(&socket_path).await;
+
+        let (mut reader, mut writer) = connect(&socket_path).await;
+
+        // Configure the provider to fail on the next call
+        provider.set_fail("device went offline");
+
+        let resp = send_request(&mut reader, &mut writer, 1, Request::Play).await;
+        assert_eq!(
+            resp,
+            Message::Response {
+                id: 1,
+                response: Response::Error(ResponseError::PlaybackFailed {
+                    reason: "device went offline".to_string(),
+                }),
+            }
+        );
+
+        // Provider should work again after the one-shot failure
+        let resp = send_request(&mut reader, &mut writer, 2, Request::Play).await;
+        assert_eq!(
+            resp,
+            Message::Response {
+                id: 2,
+                response: Response::Ok,
+            }
+        );
 
         shutdown_tx.send(()).unwrap();
         daemon_task.await.unwrap().unwrap();

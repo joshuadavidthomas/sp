@@ -12,16 +12,17 @@ use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::Volume;
 
+/// Error type for [`MockProvider`].
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
-pub(crate) struct MockError(String);
+pub struct MockError(String);
 
 /// A test double for `PlaybackProvider + MusicProvider`.
 ///
 /// All state is stored in `Mutex` fields for interior mutability.
 /// Use [`set_fail`](Self::set_fail) to make the next provider call
 /// return an error.
-pub(crate) struct MockProvider {
+pub struct MockProvider {
     pub state: Mutex<PlayState>,
     pub devices: Mutex<Vec<DeviceInfo>>,
     pub tracks: Mutex<Vec<Track>>,
@@ -29,6 +30,7 @@ pub(crate) struct MockProvider {
 }
 
 impl MockProvider {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             state: Mutex::new(PlayState {
@@ -46,6 +48,10 @@ impl MockProvider {
     }
 
     /// Make the next provider method call return an error with this message.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the internal mutex is poisoned.
     pub fn set_fail(&self, msg: &str) {
         *self.fail_next.lock().unwrap() = Some(msg.to_string());
     }
@@ -56,6 +62,12 @@ impl MockProvider {
         } else {
             Ok(())
         }
+    }
+}
+
+impl Default for MockProvider {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

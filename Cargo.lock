@@ -3213,6 +3213,7 @@ dependencies = [
  "sp-protocol",
  "sp-server",
  "sp-spotify",
+ "sp-test",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -3233,8 +3234,10 @@ dependencies = [
 name = "sp-server"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "sp-core",
  "sp-protocol",
+ "sp-test",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -3254,6 +3257,14 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "sp-test"
+version = "0.0.0"
+dependencies = [
+ "sp-core",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

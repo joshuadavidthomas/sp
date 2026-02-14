@@ -19,6 +19,7 @@ sp-daemon = { path = "crates/sp-daemon" }
 sp-protocol = { path = "crates/sp-protocol" }
 sp-server = { path = "crates/sp-server" }
 sp-spotify = { path = "crates/sp-spotify" }
+sp-test = { path = "crates/sp-test" }
 sp-tui = { path = "crates/sp-tui" }
 
 # External
