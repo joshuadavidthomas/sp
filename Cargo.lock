@@ -3204,6 +3204,9 @@ version = "0.0.0"
 dependencies = [
  "sp-core",
  "sp-protocol",
+ "sp-server",
+ "sp-test",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tracing",

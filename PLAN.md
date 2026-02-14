@@ -303,11 +303,11 @@ Connect clients to the daemon over the Unix socket. CLI commands work.
 
 ### 2.1 sp-client
 
-- [ ] Connect to Unix socket at `$XDG_RUNTIME_DIR/sp.sock`
-- [ ] Send JSON-RPC requests, receive responses
-- [ ] Subscribe to event stream
+- [x] Connect to Unix socket at `$XDG_RUNTIME_DIR/sp.sock`
+- [x] Send JSON-RPC requests, receive responses
+- [x] Subscribe to event stream
 - [ ] Reconnection logic — detect broken socket, attempt reconnect
-- [ ] Connection timeout and error handling
+- [x] Connection timeout and error handling
 
 ### 2.2 CLI subcommands
 
@@ -334,9 +334,9 @@ Connect clients to the daemon over the Unix socket. CLI commands work.
 
 #### 2.1 Tests
 
-- [ ] Client connects to socket and receives response
+- [x] Client connects to socket and receives response
 - [ ] Client reconnects after broken socket
-- [ ] Connection timeout produces an error (not a hang)
+- [x] Connection timeout produces an error (not a hang)
 
 #### 2.3 Tests
 
