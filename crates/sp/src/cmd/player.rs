@@ -36,6 +36,9 @@ async fn send(client: &Client, request: Request) -> Result<Response> {
         ClientError::Server(ResponseError::NotAuthenticated) => {
             anyhow::anyhow!("not authenticated — run `sp auth login` first")
         }
+        ClientError::Server(ResponseError::PlaybackFailed { reason }) => {
+            anyhow::anyhow!("{reason}")
+        }
         other => other.into(),
     })
 }

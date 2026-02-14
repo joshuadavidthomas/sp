@@ -32,7 +32,7 @@ pub enum SpotifyError {
     #[error("mixer error: {reason}")]
     Mixer { reason: String },
 
-    #[error("playback not active")]
+    #[error("nothing is playing — start playback from Spotify on any device, then try again")]
     NoPlayback,
 
     #[error("io error: {source}")]
@@ -117,7 +117,10 @@ mod tests {
     #[test]
     fn display_no_playback() {
         let err = SpotifyError::NoPlayback;
-        assert_eq!(err.to_string(), "playback not active");
+        assert_eq!(
+            err.to_string(),
+            "nothing is playing — start playback from Spotify on any device, then try again"
+        );
     }
 
     #[test]

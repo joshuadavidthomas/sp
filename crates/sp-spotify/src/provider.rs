@@ -250,6 +250,9 @@ impl SpotifyProvider {
 
     #[allow(clippy::needless_pass_by_value)] // used as map_err callback
     fn web_api_err(e: rspotify::ClientError) -> SpotifyError {
+        if is_not_found(&e) {
+            return SpotifyError::NoPlayback;
+        }
         SpotifyError::WebApi {
             reason: e.to_string(),
         }
@@ -412,6 +415,20 @@ impl MusicProvider for SpotifyProvider {
             })
             .collect())
     }
+}
+
+/// Check whether an rspotify error is an HTTP 404.
+///
+/// Spotify returns 404 when there's no active playback session (e.g.,
+/// nothing is playing on any device). We map this to
+/// [`SpotifyError::NoPlayback`] for a friendlier message.
+fn is_not_found(e: &rspotify::ClientError) -> bool {
+    if let rspotify::ClientError::Http(http_err) = e
+        && let rspotify::http::HttpError::StatusCode(response) = http_err.as_ref()
+    {
+        return response.status().as_u16() == 404;
+    }
+    false
 }
 
 #[cfg(test)]
