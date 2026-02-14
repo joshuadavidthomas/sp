@@ -4,6 +4,7 @@ use std::time::Duration;
 use librespot::connect::ConnectConfig;
 use librespot::connect::Spirc;
 use librespot::core::Session;
+use librespot::core::authentication::Credentials;
 use librespot::playback::audio_backend;
 use librespot::playback::config::AudioFormat;
 use librespot::playback::config::PlayerConfig;
@@ -93,20 +94,24 @@ impl SpotifyProvider {
 
     /// Start the full playback stack using cached credentials.
     ///
-    /// 1. Connect the librespot session with cached credentials.
+    /// 1. Prepare an unconnected librespot session with cached credentials.
     /// 2. Create the audio player and mixer.
-    /// 3. Register as a Spotify Connect device (Spirc).
+    /// 3. Register as a Spotify Connect device (Spirc), which connects the session.
     ///
     /// # Errors
     ///
     /// Returns [`SpotifyError`] if credentials are missing or
     /// any component fails to initialize.
     pub async fn start(&self) -> Result<(), SpotifyError> {
-        let session = self.auth.connect_cached().await?;
-        self.init_runtime(session).await
+        let (session, credentials) = self.auth.prepare_cached()?;
+        self.init_runtime(session, credentials).await
     }
 
-    async fn init_runtime(&self, session: Session) -> Result<(), SpotifyError> {
+    async fn init_runtime(
+        &self,
+        session: Session,
+        credentials: Credentials,
+    ) -> Result<(), SpotifyError> {
         let backend_name = self.config.audio_backend.clone();
         let sink_builder = audio_backend::find(backend_name.clone())
             .ok_or(SpotifyError::NoAudioBackend { name: backend_name })?;
@@ -135,11 +140,10 @@ impl SpotifyProvider {
             ..ConnectConfig::default()
         };
 
-        let credentials = session
-            .cache()
-            .and_then(|c| c.credentials())
-            .ok_or(SpotifyError::NotAuthenticated)?;
-
+        // Spirc::new() registers message listeners and then connects the
+        // session itself. The session must be unconnected here — librespot's
+        // Session uses a OnceLock for the connection channel, so calling
+        // session.connect() twice on the same Session panics/errors.
         let (spirc, spirc_task) = Spirc::new(
             connect_config,
             session.clone(),
@@ -219,8 +223,8 @@ impl AuthProvider for SpotifyProvider {
     type Error = SpotifyError;
 
     async fn login(&self) -> Result<(), Self::Error> {
-        let session = self.auth.login().await?;
-        self.init_runtime(session).await
+        let (session, credentials) = self.auth.login().await?;
+        self.init_runtime(session, credentials).await
     }
 
     async fn logout(&self) -> Result<(), Self::Error> {

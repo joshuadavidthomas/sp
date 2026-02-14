@@ -47,11 +47,17 @@ impl SpotifyAuth {
     /// Run the OAuth PKCE flow: opens a browser, waits for the redirect,
     /// exchanges the code for tokens, and caches librespot stored credentials.
     ///
+    /// Returns an **unconnected** session and the cached stored credentials.
+    /// A temporary session is connected during the flow to exchange the OAuth
+    /// token for reusable stored credentials, then shut down. The returned
+    /// session is fresh so that [`Spirc::new`] can register listeners before
+    /// connecting.
+    ///
     /// # Errors
     ///
     /// Returns [`SpotifyError::OAuth`] if the flow fails, or
     /// [`SpotifyError::Librespot`] if the session connection fails.
-    pub async fn login(&self) -> Result<Session, SpotifyError> {
+    pub async fn login(&self) -> Result<(Session, Credentials), SpotifyError> {
         let oauth_client = OAuthClientBuilder::new(&self.client_id, REDIRECT_URI, SCOPES.to_vec())
             .open_in_browser()
             .build()
@@ -71,28 +77,43 @@ impl SpotifyAuth {
 
         info!("OAuth token received, connecting librespot session");
 
+        // Connect a temporary session to exchange the OAuth access token for
+        // reusable stored credentials that get written to the cache.
         let cache = self.make_cache()?;
-        let session = Session::new(SessionConfig::default(), Some(cache));
-        let credentials = Credentials::with_access_token(&token.access_token);
+        let temp_session = Session::new(SessionConfig::default(), Some(cache));
+        let oauth_credentials = Credentials::with_access_token(&token.access_token);
 
-        // Connect and store the resulting reusable credentials.
-        session.connect(credentials, true).await?;
+        temp_session.connect(oauth_credentials, true).await?;
 
         debug!("librespot session connected and credentials cached");
 
-        // Also persist the OAuth refresh token for rspotify token refreshes.
+        temp_session.shutdown();
+
+        // Persist the OAuth refresh token for rspotify token refreshes.
         self.save_refresh_token(&token.refresh_token)?;
 
-        Ok(session)
+        // Build a fresh unconnected session with the now-cached stored
+        // credentials. Spirc::new() will connect it after registering
+        // its message listeners.
+        let cache = self.make_cache()?;
+        let stored_credentials = cache.credentials().ok_or(SpotifyError::NotAuthenticated)?;
+        let session = Session::new(SessionConfig::default(), Some(cache));
+
+        Ok((session, stored_credentials))
     }
 
-    /// Connect using cached stored credentials (no browser needed).
+    /// Prepare a session from cached stored credentials (no browser needed).
+    ///
+    /// Returns an **unconnected** session and the cached credentials.
+    /// The caller (typically [`Spirc::new`]) is responsible for calling
+    /// `session.connect()` — Spirc must register its message listeners
+    /// before the session connects.
     ///
     /// # Errors
     ///
     /// Returns [`SpotifyError::NotAuthenticated`] if no cached credentials exist,
-    /// or [`SpotifyError::Librespot`] if the connection fails.
-    pub async fn connect_cached(&self) -> Result<Session, SpotifyError> {
+    /// or [`SpotifyError::Io`] if the cache directory cannot be created.
+    pub fn prepare_cached(&self) -> Result<(Session, Credentials), SpotifyError> {
         let cache = self.make_cache()?;
         let credentials = cache.credentials().ok_or(SpotifyError::NotAuthenticated)?;
 
@@ -102,10 +123,9 @@ impl SpotifyAuth {
         );
 
         let session = Session::new(SessionConfig::default(), Some(cache));
-        session.connect(credentials, true).await?;
 
-        info!("librespot session connected from cached credentials");
-        Ok(session)
+        info!("librespot session prepared from cached credentials");
+        Ok((session, credentials))
     }
 
     /// Remove cached credentials and refresh token.

@@ -32,7 +32,7 @@ impl Provider {
     pub async fn login(&self) -> Result<()> {
         match self {
             Self::Spotify(auth) => {
-                auth.login().await.context("Spotify login failed")?;
+                let _ = auth.login().await.context("Spotify login failed")?;
                 Ok(())
             }
         }
