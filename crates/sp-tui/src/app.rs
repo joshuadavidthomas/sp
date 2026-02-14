@@ -168,6 +168,9 @@ impl TuiApp {
             Event::Key(k) if k.code == KeyCode::Escape => self.update_action(Msg::GoNowPlaying),
             Event::Key(k) if k.is_char('/') => self.update_action(Msg::OpenSearch),
             Event::Key(k) if k.is_char('q') => self.update_action(Msg::Quit),
+            Event::Key(k) if k.is_char(' ') && self.view == ActiveView::Search => {
+                self.update_action(Msg::Select)
+            }
             Event::Key(k) if k.is_char(' ') => self.update_action(Msg::TogglePlayPause),
             Event::Key(k) if k.is_char('n') => self.update_action(Msg::NextTrack),
             Event::Key(k) if k.is_char('p') => self.update_action(Msg::PrevTrack),
@@ -269,6 +272,8 @@ impl TuiApp {
             }
             Msg::SearchResults(tracks) => {
                 self.search_results = tracks;
+                self.search_focused = false;
+                self.search_input.set_focused(false);
                 if self.search_results.is_empty() {
                     self.search_list_state.select(None);
                 } else {
