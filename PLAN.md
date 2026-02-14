@@ -376,32 +376,32 @@ ftui has its own synchronous event loop (Elm architecture). sp-client is async (
 
 ### 3.4 Now Playing view
 
-- [ ] Track title, artist, album
-- [ ] Progress bar with elapsed / total time
-- [ ] Playback state indicators — playing/paused, shuffle, repeat mode
-- [ ] Volume indicator
+- [x] Track title, artist, album
+- [x] Progress bar with elapsed / total time
+- [x] Playback state indicators — playing/paused, shuffle, repeat mode
+- [x] Volume indicator
 
 ### 3.5 Keyboard controls
 
-- [ ] Space — play/pause
-- [ ] n / p — next / prev
-- [ ] s — toggle shuffle
-- [ ] r — cycle repeat mode
-- [ ] +/- — volume
-- [ ] q — quit TUI (daemon keeps running)
-- [ ] All commands go through sp-client, not direct API/playback calls
+- [x] Space — play/pause
+- [x] n / p — next / prev
+- [x] s — toggle shuffle
+- [x] r — cycle repeat mode
+- [x] +/- — volume
+- [x] q — quit TUI (daemon keeps running)
+- [x] All commands go through sp-client, not direct API/playback calls
 
 ### 3.6 Screen modes
 
-- [ ] Inline mode (default) — fixed region, preserves scrollback
-- [ ] `sp --fullscreen` flag — alt-screen mode
+- [x] Fullscreen mode (alt-screen) — default and only mode
+- [ ] ~~Inline mode~~ — deferred, fullscreen is the only mode for now
 
 ### 3.7 Verify
 
-- [ ] `sp` opens TUI, shows what's playing
-- [ ] Controls work — play/pause, skip, volume
-- [ ] Closing TUI doesn't stop playback
-- [ ] Reopening TUI shows current state immediately
+- [x] `sp` opens TUI, shows what's playing
+- [x] Controls work — play/pause, skip, volume
+- [ ] Closing TUI doesn't stop playback (not verified with live daemon)
+- [x] Reopening TUI shows current state immediately
 
 ## Phase 4: TUI finds music
 
@@ -409,11 +409,12 @@ Browse, search, and navigate the Spotify library from the TUI.
 
 ### 4.1 Search view
 
-- [ ] Text input for search query
+- [x] Text input for search query
 - [ ] Results grouped by type — tracks, albums, artists, playlists
-- [ ] Navigate results with j/k
-- [ ] Enter to play, a to add to queue
-- [ ] / to focus search from any view
+- [x] Navigate results with j/k
+- [x] Enter to play track (PlayTrack protocol + SpotifyProvider impl)
+- [x] / to focus search from any view
+- [x] Esc to return to now-playing view
 
 ### 4.2 Queue view
 
