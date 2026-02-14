@@ -1,3 +1,4 @@
+use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::Track;
 
@@ -53,6 +54,10 @@ pub enum Msg {
     Select,
     /// Open search (focus the search input).
     OpenSearch,
+    /// Open device picker.
+    OpenDevices,
+    /// Device list received from daemon.
+    GotDevices(Vec<DeviceInfo>),
     /// Switch to the now-playing view.
     GoNowPlaying,
 

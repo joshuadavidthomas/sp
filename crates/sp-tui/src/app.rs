@@ -20,6 +20,7 @@ use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
+use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
@@ -40,6 +41,8 @@ pub enum ActiveView {
     NowPlaying,
     /// Search with text input and results.
     Search,
+    /// Device picker — switch playback target.
+    Devices,
 }
 
 /// Volume adjustment step per key press.
@@ -66,6 +69,10 @@ pub struct TuiApp {
     search_results: Vec<Track>,
     /// List selection state for search results.
     search_list_state: ListState,
+    /// Available playback devices.
+    devices: Vec<DeviceInfo>,
+    /// List selection state for device picker.
+    device_list_state: ListState,
 }
 
 impl TuiApp {
@@ -83,6 +90,8 @@ impl TuiApp {
             search_focused: false,
             search_results: Vec::new(),
             search_list_state: ListState::default(),
+            devices: Vec::new(),
+            device_list_state: ListState::default(),
         }
     }
 
@@ -148,6 +157,7 @@ impl Model for TuiApp {
         match self.view {
             ActiveView::NowPlaying => self.view_now_playing(area, frame),
             ActiveView::Search => self.view_search(area, frame),
+            ActiveView::Devices => self.view_devices(area, frame),
         }
     }
 
@@ -167,8 +177,12 @@ impl TuiApp {
             Event::Key(k) if k.is_char('c') && k.modifiers.contains(Modifiers::CTRL) => Cmd::quit(),
             Event::Key(k) if k.code == KeyCode::Escape => self.update_action(Msg::GoNowPlaying),
             Event::Key(k) if k.is_char('/') => self.update_action(Msg::OpenSearch),
+            Event::Key(k) if k.is_char('d') => self.update_action(Msg::OpenDevices),
             Event::Key(k) if k.is_char('q') => self.update_action(Msg::Quit),
-            Event::Key(k) if k.is_char(' ') && self.view == ActiveView::Search => {
+            Event::Key(k)
+                if k.is_char(' ')
+                    && (self.view == ActiveView::Search || self.view == ActiveView::Devices) =>
+            {
                 self.update_action(Msg::Select)
             }
             Event::Key(k) if k.is_char(' ') => self.update_action(Msg::TogglePlayPause),
@@ -210,7 +224,7 @@ impl TuiApp {
     /// Handle an already-interpreted action message.
     fn update_action(&mut self, msg: Msg) -> Cmd<Msg> {
         match msg {
-            Msg::Quit if self.view == ActiveView::Search => {
+            Msg::Quit if self.view == ActiveView::Search || self.view == ActiveView::Devices => {
                 self.view = ActiveView::NowPlaying;
                 Cmd::none()
             }
@@ -222,6 +236,10 @@ impl TuiApp {
                 self.search_input.set_focused(true);
                 Cmd::none()
             }
+            Msg::OpenDevices => {
+                self.view = ActiveView::Devices;
+                self.bridge.cmd_get_devices()
+            }
             Msg::GoNowPlaying => {
                 self.view = ActiveView::NowPlaying;
                 self.search_focused = false;
@@ -230,14 +248,24 @@ impl TuiApp {
             }
 
             Msg::SelectNext if self.view == ActiveView::Search => {
-                self.move_selection(1);
+                self.move_search_selection(1);
                 Cmd::none()
             }
             Msg::SelectPrev if self.view == ActiveView::Search => {
-                self.move_selection(-1);
+                self.move_search_selection(-1);
                 Cmd::none()
             }
             Msg::Select if self.view == ActiveView::Search => self.play_selected(),
+
+            Msg::SelectNext if self.view == ActiveView::Devices => {
+                self.move_device_selection(1);
+                Cmd::none()
+            }
+            Msg::SelectPrev if self.view == ActiveView::Devices => {
+                self.move_device_selection(-1);
+                Cmd::none()
+            }
+            Msg::Select if self.view == ActiveView::Devices => self.transfer_to_selected(),
 
             Msg::TogglePlayPause => self.update_playback_toggle(),
             Msg::NextTrack => self.bridge.cmd_fire_and_forget(Request::Next),
@@ -281,6 +309,15 @@ impl TuiApp {
                 }
                 Cmd::none()
             }
+            Msg::GotDevices(devices) => {
+                self.devices = devices;
+                if self.devices.is_empty() {
+                    self.device_list_state.select(None);
+                } else {
+                    self.device_list_state.select(Some(0));
+                }
+                Cmd::none()
+            }
             Msg::Tick => {
                 if let Some(ref mut state) = self.playback
                     && state.status.is_playing()
@@ -298,12 +335,11 @@ impl TuiApp {
         }
     }
 
-    fn move_selection(&mut self, direction: i32) {
-        let len = self.search_results.len();
+    fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
         if len == 0 {
             return;
         }
-        let cur = self.search_list_state.selected().unwrap_or(0);
+        let cur = state.selected().unwrap_or(0);
         let next = if direction > 0 {
             if cur + 1 >= len { 0 } else { cur + 1 }
         } else if cur == 0 {
@@ -311,7 +347,28 @@ impl TuiApp {
         } else {
             cur - 1
         };
-        self.search_list_state.select(Some(next));
+        state.select(Some(next));
+    }
+
+    fn move_search_selection(&mut self, direction: i32) {
+        let len = self.search_results.len();
+        Self::move_list_selection(&mut self.search_list_state, len, direction);
+    }
+
+    fn move_device_selection(&mut self, direction: i32) {
+        let len = self.devices.len();
+        Self::move_list_selection(&mut self.device_list_state, len, direction);
+    }
+
+    fn transfer_to_selected(&mut self) -> Cmd<Msg> {
+        if let Some(idx) = self.device_list_state.selected()
+            && let Some(device) = self.devices.get(idx)
+        {
+            let cmd = self.bridge.cmd_transfer(device.id.clone());
+            self.view = ActiveView::NowPlaying;
+            return cmd;
+        }
+        Cmd::none()
     }
 
     fn update_playback_toggle(&mut self) -> Cmd<Msg> {
@@ -423,7 +480,7 @@ impl TuiApp {
                 Paragraph::new(status_line).render(chunks[2], frame);
 
                 // Help line
-                let help = "/ search  space play/pause  n next  p prev  +/- vol  q quit";
+                let help = "/ search  d devices  space play/pause  n next  p prev  +/- vol  q quit";
                 Paragraph::new(help)
                     .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
                     .render(chunks[4], frame);
@@ -539,6 +596,63 @@ impl TuiApp {
                 .style(Style::default().fg(PackedRgba::rgba(255, 100, 100, 255)))
                 .render(err_area, frame);
         }
+    }
+
+    fn view_devices(&self, area: Rect, frame: &mut Frame) {
+        let chunks = Flex::vertical()
+            .constraints([
+                Constraint::Fixed(1), // title
+                Constraint::Min(1),   // device list
+                Constraint::Fixed(1), // help line
+            ])
+            .split(area);
+
+        Paragraph::new("Playback Devices").render(chunks[0], frame);
+
+        if self.devices.is_empty() {
+            Paragraph::new("No devices found")
+                .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
+                .render(chunks[1], frame);
+        } else {
+            let items: Vec<ListItem> = self
+                .devices
+                .iter()
+                .map(|dev| {
+                    let active = if dev.active.is_active() {
+                        " [active]"
+                    } else {
+                        ""
+                    };
+                    let line = format!(
+                        "{} ({}){active}",
+                        dev.name,
+                        format_device_type(dev.device_type),
+                    );
+                    ListItem::new(line)
+                })
+                .collect();
+
+            let list = List::new(items)
+                .highlight_style(Style::default().fg(PackedRgba::rgba(0, 255, 0, 255)))
+                .highlight_symbol("▶ ");
+
+            let mut state = self.device_list_state.clone();
+            StatefulWidget::render(&list, chunks[1], frame, &mut state);
+        }
+
+        let help = "j/k navigate  Enter/Space transfer  Esc back  q back";
+        Paragraph::new(help)
+            .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
+            .render(chunks[2], frame);
+    }
+}
+
+fn format_device_type(dt: sp_core::DeviceType) -> &'static str {
+    match dt {
+        sp_core::DeviceType::Computer => "Computer",
+        sp_core::DeviceType::Smartphone => "Smartphone",
+        sp_core::DeviceType::Speaker => "Speaker",
+        sp_core::DeviceType::Other => "Other",
     }
 }
 

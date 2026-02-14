@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use ftui::Cmd;
 use sp_client::Client;
+use sp_core::DeviceId;
 use sp_core::PlayState;
 use sp_core::TrackId;
 use sp_core::Volume;
@@ -93,5 +94,20 @@ impl DaemonBridge {
     /// Create a command that plays a specific track by ID.
     pub fn cmd_play_track(&self, track_id: TrackId) -> Cmd<Msg> {
         self.cmd_fire_and_forget(Request::PlayTrack { track_id })
+    }
+
+    /// Create a command that fetches available playback devices.
+    pub fn cmd_get_devices(&self) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(move || match bridge.request(Request::GetDevices) {
+            Ok(Response::Devices(devices)) => Msg::GotDevices(devices),
+            Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+            Err(e) => Msg::CommandFailed(e.to_string()),
+        })
+    }
+
+    /// Create a command that transfers playback to a device.
+    pub fn cmd_transfer(&self, device_id: DeviceId) -> Cmd<Msg> {
+        self.cmd_fire_and_forget(Request::Transfer { device_id })
     }
 }
