@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ftui::Cmd;
+use ftui::Event;
 use ftui::Frame;
+use ftui::KeyCode;
 use ftui::Model;
 use ftui::PackedRgba;
 use ftui::Style;
@@ -133,10 +135,74 @@ impl Model for TuiApp {
     }
 
     fn update(&mut self, msg: Msg) -> Cmd<Msg> {
+        match msg {
+            Msg::RawEvent(ref event) => self.dispatch_event(event),
+            msg => self.update_action(msg),
+        }
+    }
+
+    fn view(&self, frame: &mut Frame) {
+        let area = Rect::new(0, 0, frame.width(), frame.height());
+
+        match self.view {
+            ActiveView::NowPlaying => self.view_now_playing(area, frame),
+            ActiveView::Search => self.view_search(area, frame),
+        }
+    }
+
+    fn subscriptions(&self) -> Vec<Box<dyn Subscription<Msg>>> {
+        vec![Box::new(DaemonEventSub::new(self.bridge.clone()))]
+    }
+}
+
+impl TuiApp {
+    /// Interpret a raw terminal event based on current view and focus state.
+    fn dispatch_event(&mut self, event: &Event) -> Cmd<Msg> {
         if self.search_focused {
-            return self.update_search_focused(msg);
+            return self.dispatch_search_focused(event);
         }
 
+        match event {
+            Event::Key(k) if k.code == KeyCode::Escape => self.update_action(Msg::GoNowPlaying),
+            Event::Key(k) if k.is_char('/') => self.update_action(Msg::OpenSearch),
+            Event::Key(k) if k.is_char('q') => self.update_action(Msg::Quit),
+            Event::Key(k) if k.is_char(' ') => self.update_action(Msg::TogglePlayPause),
+            Event::Key(k) if k.is_char('n') => self.update_action(Msg::NextTrack),
+            Event::Key(k) if k.is_char('p') => self.update_action(Msg::PrevTrack),
+            Event::Key(k) if k.is_char('+') || k.is_char('=') => self.update_action(Msg::VolumeUp),
+            Event::Key(k) if k.is_char('-') => self.update_action(Msg::VolumeDown),
+            Event::Key(k) if k.is_char('s') => self.update_action(Msg::ToggleShuffle),
+            Event::Key(k) if k.is_char('r') => self.update_action(Msg::CycleRepeat),
+            Event::Key(k) if k.is_char('j') || k.code == KeyCode::Down => {
+                self.update_action(Msg::SelectNext)
+            }
+            Event::Key(k) if k.is_char('k') || k.code == KeyCode::Up => {
+                self.update_action(Msg::SelectPrev)
+            }
+            Event::Key(k) if k.code == KeyCode::Enter => self.update_action(Msg::Select),
+            _ => Cmd::none(),
+        }
+    }
+
+    /// When search input is focused, Esc/Enter have special meaning;
+    /// all other keys go to the `TextInput` widget.
+    fn dispatch_search_focused(&mut self, event: &Event) -> Cmd<Msg> {
+        match event {
+            Event::Key(k) if k.code == KeyCode::Escape => {
+                self.search_focused = false;
+                self.search_input.set_focused(false);
+                Cmd::none()
+            }
+            Event::Key(k) if k.code == KeyCode::Enter => self.submit_search(),
+            _ => {
+                self.search_input.handle_event(event);
+                Cmd::none()
+            }
+        }
+    }
+
+    /// Handle an already-interpreted action message.
+    fn update_action(&mut self, msg: Msg) -> Cmd<Msg> {
         match msg {
             Msg::Quit if self.view == ActiveView::Search => {
                 self.view = ActiveView::NowPlaying;
@@ -167,7 +233,6 @@ impl Model for TuiApp {
             }
             Msg::Select if self.view == ActiveView::Search => self.play_selected(),
 
-            // Playback controls
             Msg::TogglePlayPause => self.update_playback_toggle(),
             Msg::NextTrack => self.bridge.cmd_fire_and_forget(Request::Next),
             Msg::PrevTrack => self.bridge.cmd_fire_and_forget(Request::Previous),
@@ -176,50 +241,6 @@ impl Model for TuiApp {
             Msg::ToggleShuffle => self.update_shuffle(),
             Msg::CycleRepeat => self.update_repeat(),
 
-            // Daemon events and internal messages
-            msg => self.update_common(msg),
-        }
-    }
-
-    fn view(&self, frame: &mut Frame) {
-        let area = Rect::new(0, 0, frame.width(), frame.height());
-
-        match self.view {
-            ActiveView::NowPlaying => self.view_now_playing(area, frame),
-            ActiveView::Search => self.view_search(area, frame),
-        }
-    }
-
-    fn subscriptions(&self) -> Vec<Box<dyn Subscription<Msg>>> {
-        vec![Box::new(DaemonEventSub::new(self.bridge.clone()))]
-    }
-}
-
-impl TuiApp {
-    fn update_search_focused(&mut self, msg: Msg) -> Cmd<Msg> {
-        match msg {
-            Msg::GoNowPlaying => {
-                self.search_focused = false;
-                self.search_input.set_focused(false);
-                self.view = ActiveView::NowPlaying;
-                Cmd::none()
-            }
-            Msg::Quit => {
-                self.search_focused = false;
-                self.search_input.set_focused(false);
-                Cmd::none()
-            }
-            Msg::Select => self.submit_search(),
-            Msg::RawEvent(event) => {
-                self.search_input.handle_event(&event);
-                Cmd::none()
-            }
-            Msg::SearchResults(tracks) => {
-                let cmd = self.update_common(Msg::SearchResults(tracks));
-                self.search_focused = false;
-                self.search_input.set_focused(false);
-                cmd
-            }
             msg => self.update_common(msg),
         }
     }
