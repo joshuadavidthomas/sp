@@ -93,6 +93,11 @@ where
             Ok(tracks) => Response::Queue(tracks),
             Err(e) => internal_error(e),
         },
+
+        Request::PlayTrack { track_id } => match provider.play_track(track_id).await {
+            Ok(()) => Response::Ok,
+            Err(e) => playback_failed(e),
+        },
     }
 }
 
@@ -298,6 +303,23 @@ mod tests {
         let provider = MockProvider::new();
         let resp = handle_request(&Request::GetQueue, &provider).await;
         assert_eq!(resp, Response::Queue(vec![]));
+    }
+
+    #[tokio::test]
+    async fn play_track_starts_playback() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::PlayTrack {
+                track_id: sp_core::TrackId::new("track123".to_string()),
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(resp, Response::Ok);
+        assert_eq!(
+            provider.state.lock().unwrap().status,
+            PlaybackStatus::Playing
+        );
     }
 
     #[tokio::test]

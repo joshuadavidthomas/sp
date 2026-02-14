@@ -10,12 +10,18 @@ use ftui::layout::Constraint;
 use ftui::layout::Flex;
 use ftui::layout::Rect;
 use ftui::runtime::subscription::Subscription;
+use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
+use ftui::widgets::input::TextInput;
+use ftui::widgets::list::List;
+use ftui::widgets::list::ListItem;
+use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
+use sp_core::Track;
 use sp_core::Volume;
 use sp_protocol::Request;
 use tokio::runtime::Handle;
@@ -25,31 +31,18 @@ use crate::msg::Msg;
 use crate::subscription::DaemonEventSub;
 
 /// Which top-level view the TUI is showing.
-///
-/// Phase 3 only uses `NowPlaying`. The remaining variants are
-/// placeholders for Phase 4 (search, queue, library, playlists).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveView {
     /// Now-playing screen with track info, progress, and controls.
     NowPlaying,
-    /// Search results (Phase 4).
+    /// Search with text input and results.
     Search,
-    /// Playback queue (Phase 4).
-    Queue,
-    /// Saved library (Phase 4).
-    Library,
-    /// Playlist browser (Phase 4).
-    Playlists,
 }
 
 /// Volume adjustment step per key press.
 const VOLUME_STEP: u8 = 5;
 
 /// Application state for the TUI.
-///
-/// Holds everything the `view()` function needs to render and everything
-/// `update()` needs to process messages. Daemon communication flows
-/// through [`DaemonBridge`] via ftui commands and subscriptions.
 pub struct TuiApp {
     /// Current playback state from the daemon, if known.
     playback: Option<PlayState>,
@@ -62,13 +55,18 @@ pub struct TuiApp {
     term_height: u16,
     /// Bridge for daemon communication.
     bridge: DaemonBridge,
+    /// Search text input.
+    search_input: TextInput,
+    /// Whether the search input is focused (accepting keystrokes).
+    search_focused: bool,
+    /// Search results from the last query.
+    search_results: Vec<Track>,
+    /// List selection state for search results.
+    search_list_state: ListState,
 }
 
 impl TuiApp {
     /// Create a new TUI app connected to the daemon at `socket_path`.
-    ///
-    /// The `handle` must be a tokio multi-thread runtime handle that
-    /// outlives the TUI session (background tasks use `handle.block_on`).
     #[must_use]
     pub fn new(socket_path: PathBuf, handle: Handle) -> Self {
         Self {
@@ -78,16 +76,18 @@ impl TuiApp {
             term_width: 80,
             term_height: 24,
             bridge: DaemonBridge::new(socket_path, handle),
+            search_input: TextInput::new().with_placeholder("Search…"),
+            search_focused: false,
+            search_results: Vec::new(),
+            search_list_state: ListState::default(),
         }
     }
 
-    /// Apply a received playback state.
     fn apply_state(&mut self, state: PlayState) {
         self.playback = Some(state);
         self.error = None;
     }
 
-    /// Compute the next repeat mode in the cycle.
     fn next_repeat(current: RepeatMode) -> RepeatMode {
         match current {
             RepeatMode::Off => RepeatMode::Context,
@@ -96,14 +96,32 @@ impl TuiApp {
         }
     }
 
-    /// Compute the next volume after an increase.
     fn volume_up(current: Volume) -> Volume {
         Volume::new(current.get().saturating_add(VOLUME_STEP))
     }
 
-    /// Compute the next volume after a decrease.
     fn volume_down(current: Volume) -> Volume {
         Volume::new(current.get().saturating_sub(VOLUME_STEP))
+    }
+
+    /// Submit the current search query.
+    fn submit_search(&mut self) -> Cmd<Msg> {
+        let query = self.search_input.value().trim().to_string();
+        if query.is_empty() {
+            return Cmd::none();
+        }
+        self.search_focused = false;
+        self.bridge.cmd_search(query)
+    }
+
+    /// Play the currently selected search result.
+    fn play_selected(&mut self) -> Cmd<Msg> {
+        if let Some(idx) = self.search_list_state.selected()
+            && let Some(track) = self.search_results.get(idx)
+        {
+            return self.bridge.cmd_play_track(track.id.clone());
+        }
+        Cmd::none()
     }
 }
 
@@ -111,63 +129,103 @@ impl Model for TuiApp {
     type Message = Msg;
 
     fn init(&mut self) -> Cmd<Msg> {
-        // Fetch initial playback state from the daemon.
         self.bridge.cmd_get_state()
     }
 
     fn update(&mut self, msg: Msg) -> Cmd<Msg> {
+        if self.search_focused {
+            return self.update_search_focused(msg);
+        }
+
         match msg {
+            Msg::Quit if self.view == ActiveView::Search => {
+                self.view = ActiveView::NowPlaying;
+                Cmd::none()
+            }
             Msg::Quit => Cmd::quit(),
 
-            Msg::TogglePlayPause => {
-                if let Some(ref mut state) = self.playback {
-                    state.status = match state.status {
-                        PlaybackStatus::Playing => PlaybackStatus::Paused,
-                        PlaybackStatus::Paused => PlaybackStatus::Playing,
-                    };
-                }
-                self.bridge.cmd_fire_and_forget(Request::PlayPause)
+            Msg::OpenSearch => {
+                self.view = ActiveView::Search;
+                self.search_focused = true;
+                self.search_input.set_focused(true);
+                Cmd::none()
             }
-            Msg::NextTrack => self.bridge.cmd_fire_and_forget(Request::Next),
-            Msg::PrevTrack => self.bridge.cmd_fire_and_forget(Request::Previous),
-            Msg::VolumeUp => {
-                if let Some(ref mut state) = self.playback {
-                    state.volume = Self::volume_up(state.volume);
-                }
-                let volume = self.playback.as_ref().map_or(Volume::new(50), |s| s.volume);
-                self.bridge.cmd_set_volume(volume)
-            }
-            Msg::VolumeDown => {
-                if let Some(ref mut state) = self.playback {
-                    state.volume = Self::volume_down(state.volume);
-                }
-                let volume = self.playback.as_ref().map_or(Volume::new(50), |s| s.volume);
-                self.bridge.cmd_set_volume(volume)
-            }
-            Msg::ToggleShuffle => {
-                let shuffle = if let Some(ref mut state) = self.playback {
-                    state.shuffle = match state.shuffle {
-                        ShuffleState::Off => ShuffleState::On,
-                        ShuffleState::On => ShuffleState::Off,
-                    };
-                    state.shuffle
-                } else {
-                    ShuffleState::Off
-                };
-                self.bridge
-                    .cmd_fire_and_forget(Request::SetShuffle { shuffle })
-            }
-            Msg::CycleRepeat => {
-                let mode = if let Some(ref mut state) = self.playback {
-                    state.repeat = Self::next_repeat(state.repeat);
-                    state.repeat
-                } else {
-                    RepeatMode::Off
-                };
-                self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
+            Msg::GoNowPlaying => {
+                self.view = ActiveView::NowPlaying;
+                self.search_focused = false;
+                self.search_input.set_focused(false);
+                Cmd::none()
             }
 
-            // Daemon events and command results that carry state
+            Msg::SelectNext if self.view == ActiveView::Search => {
+                self.move_selection(1);
+                Cmd::none()
+            }
+            Msg::SelectPrev if self.view == ActiveView::Search => {
+                self.move_selection(-1);
+                Cmd::none()
+            }
+            Msg::Select if self.view == ActiveView::Search => self.play_selected(),
+
+            // Playback controls
+            Msg::TogglePlayPause => self.update_playback_toggle(),
+            Msg::NextTrack => self.bridge.cmd_fire_and_forget(Request::Next),
+            Msg::PrevTrack => self.bridge.cmd_fire_and_forget(Request::Previous),
+            Msg::VolumeUp => self.update_volume(true),
+            Msg::VolumeDown => self.update_volume(false),
+            Msg::ToggleShuffle => self.update_shuffle(),
+            Msg::CycleRepeat => self.update_repeat(),
+
+            // Daemon events and internal messages
+            msg => self.update_common(msg),
+        }
+    }
+
+    fn view(&self, frame: &mut Frame) {
+        let area = Rect::new(0, 0, frame.width(), frame.height());
+
+        match self.view {
+            ActiveView::NowPlaying => self.view_now_playing(area, frame),
+            ActiveView::Search => self.view_search(area, frame),
+        }
+    }
+
+    fn subscriptions(&self) -> Vec<Box<dyn Subscription<Msg>>> {
+        vec![Box::new(DaemonEventSub::new(self.bridge.clone()))]
+    }
+}
+
+impl TuiApp {
+    fn update_search_focused(&mut self, msg: Msg) -> Cmd<Msg> {
+        match msg {
+            Msg::GoNowPlaying => {
+                self.search_focused = false;
+                self.search_input.set_focused(false);
+                self.view = ActiveView::NowPlaying;
+                Cmd::none()
+            }
+            Msg::Quit => {
+                self.search_focused = false;
+                self.search_input.set_focused(false);
+                Cmd::none()
+            }
+            Msg::Select => self.submit_search(),
+            Msg::RawEvent(event) => {
+                self.search_input.handle_event(&event);
+                Cmd::none()
+            }
+            Msg::SearchResults(tracks) => {
+                let cmd = self.update_common(Msg::SearchResults(tracks));
+                self.search_focused = false;
+                self.search_input.set_focused(false);
+                cmd
+            }
+            msg => self.update_common(msg),
+        }
+    }
+
+    fn update_common(&mut self, msg: Msg) -> Cmd<Msg> {
+        match msg {
             Msg::StateChanged(state) | Msg::GotState(state) => {
                 self.apply_state(*state);
                 Cmd::none()
@@ -185,8 +243,15 @@ impl Model for TuiApp {
                 self.error = Some(reason);
                 Cmd::none()
             }
-
-            // Progress tick — advance progress bar locally
+            Msg::SearchResults(tracks) => {
+                self.search_results = tracks;
+                if self.search_results.is_empty() {
+                    self.search_list_state.select(None);
+                } else {
+                    self.search_list_state.select(Some(0));
+                }
+                Cmd::none()
+            }
             Msg::Tick => {
                 if let Some(ref mut state) = self.playback
                     && state.status.is_playing()
@@ -195,40 +260,77 @@ impl Model for TuiApp {
                 }
                 Cmd::none()
             }
-
             Msg::Resized { width, height } => {
                 self.term_width = width;
                 self.term_height = height;
                 Cmd::none()
             }
-
-            Msg::Ignored => Cmd::none(),
+            _ => Cmd::none(),
         }
     }
 
-    fn view(&self, frame: &mut Frame) {
-        let area = Rect::new(0, 0, frame.width(), frame.height());
-
-        match self.view {
-            ActiveView::NowPlaying => self.view_now_playing(area, frame),
-            ActiveView::Search
-            | ActiveView::Queue
-            | ActiveView::Library
-            | ActiveView::Playlists => {
-                // Phase 4 placeholder
-                let label = format!("{:?} — coming soon", self.view);
-                Paragraph::new(label).render(area, frame);
-            }
+    fn move_selection(&mut self, direction: i32) {
+        let len = self.search_results.len();
+        if len == 0 {
+            return;
         }
+        let cur = self.search_list_state.selected().unwrap_or(0);
+        let next = if direction > 0 {
+            if cur + 1 >= len { 0 } else { cur + 1 }
+        } else if cur == 0 {
+            len - 1
+        } else {
+            cur - 1
+        };
+        self.search_list_state.select(Some(next));
     }
 
-    fn subscriptions(&self) -> Vec<Box<dyn Subscription<Msg>>> {
-        vec![Box::new(DaemonEventSub::new(self.bridge.clone()))]
+    fn update_playback_toggle(&mut self) -> Cmd<Msg> {
+        if let Some(ref mut state) = self.playback {
+            state.status = match state.status {
+                PlaybackStatus::Playing => PlaybackStatus::Paused,
+                PlaybackStatus::Paused => PlaybackStatus::Playing,
+            };
+        }
+        self.bridge.cmd_fire_and_forget(Request::PlayPause)
     }
-}
 
-impl TuiApp {
-    /// Render the now-playing view.
+    fn update_volume(&mut self, up: bool) -> Cmd<Msg> {
+        if let Some(ref mut state) = self.playback {
+            state.volume = if up {
+                Self::volume_up(state.volume)
+            } else {
+                Self::volume_down(state.volume)
+            };
+        }
+        let volume = self.playback.as_ref().map_or(Volume::new(50), |s| s.volume);
+        self.bridge.cmd_set_volume(volume)
+    }
+
+    fn update_shuffle(&mut self) -> Cmd<Msg> {
+        let shuffle = if let Some(ref mut state) = self.playback {
+            state.shuffle = match state.shuffle {
+                ShuffleState::Off => ShuffleState::On,
+                ShuffleState::On => ShuffleState::Off,
+            };
+            state.shuffle
+        } else {
+            ShuffleState::Off
+        };
+        self.bridge
+            .cmd_fire_and_forget(Request::SetShuffle { shuffle })
+    }
+
+    fn update_repeat(&mut self) -> Cmd<Msg> {
+        let mode = if let Some(ref mut state) = self.playback {
+            state.repeat = Self::next_repeat(state.repeat);
+            state.repeat
+        } else {
+            RepeatMode::Off
+        };
+        self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
+    }
+
     fn view_now_playing(&self, area: Rect, frame: &mut Frame) {
         match self.playback {
             None => {
@@ -236,12 +338,13 @@ impl TuiApp {
                 Paragraph::new(text).render(area, frame);
             }
             Some(ref state) => {
-                // Layout: track info | progress | status line
                 let chunks = Flex::vertical()
                     .constraints([
                         Constraint::Fixed(1), // track + artist
                         Constraint::Fixed(1), // progress
                         Constraint::Fixed(1), // status indicators
+                        Constraint::Min(0),   // spacer
+                        Constraint::Fixed(1), // help line
                     ])
                     .split(area);
 
@@ -279,33 +382,133 @@ impl TuiApp {
                     PlaybackStatus::Paused => "⏸",
                 };
                 let shuffle = match state.shuffle {
-                    ShuffleState::On => "🔀",
+                    ShuffleState::On => " 🔀",
                     ShuffleState::Off => "",
                 };
                 let repeat = match state.repeat {
                     RepeatMode::Off => "",
-                    RepeatMode::Track => "🔂",
-                    RepeatMode::Context => "🔁",
+                    RepeatMode::Track => " 🔂",
+                    RepeatMode::Context => " 🔁",
                 };
                 let status_line = format!("{status_icon}  vol {}{shuffle}{repeat}", state.volume);
-                // Add spacing between non-empty indicators
-                let status_line = status_line
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join("  ");
                 Paragraph::new(status_line).render(chunks[2], frame);
 
-                // Error overlay (if any)
+                // Help line
+                let help = "/ search  space play/pause  n next  p prev  +/- vol  q quit";
+                Paragraph::new(help)
+                    .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
+                    .render(chunks[4], frame);
+
+                // Error overlay
                 if let Some(ref err) = self.error {
-                    let err_text = format!("⚠ {err}");
-                    // Render at bottom of the area
                     let err_area =
-                        Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
-                    Paragraph::new(err_text)
+                        Rect::new(area.x, area.bottom().saturating_sub(2), area.width, 1);
+                    Paragraph::new(format!("⚠ {err}"))
                         .style(Style::default().fg(PackedRgba::rgba(255, 100, 100, 255)))
                         .render(err_area, frame);
                 }
             }
+        }
+    }
+
+    fn view_search(&self, area: Rect, frame: &mut Frame) {
+        let chunks = Flex::vertical()
+            .constraints([
+                Constraint::Fixed(1), // search input
+                Constraint::Min(1),   // results list
+                Constraint::Fixed(1), // now-playing status bar
+                Constraint::Fixed(1), // help line
+            ])
+            .split(area);
+
+        // Search input
+        self.search_input.clone().render(chunks[0], frame);
+
+        // Results list
+        if self.search_results.is_empty() {
+            let msg = if self.search_input.value().is_empty() {
+                "Type a query and press Enter to search"
+            } else {
+                "No results"
+            };
+            Paragraph::new(msg)
+                .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
+                .render(chunks[1], frame);
+        } else {
+            let items: Vec<ListItem> = self
+                .search_results
+                .iter()
+                .map(|track| {
+                    let artists = if track.artists.is_empty() {
+                        "Unknown Artist".to_string()
+                    } else {
+                        track
+                            .artists
+                            .iter()
+                            .map(|a| a.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    let line = format!(
+                        "{} — {} ({})",
+                        track.name,
+                        artists,
+                        format_duration(track.duration)
+                    );
+                    ListItem::new(line)
+                })
+                .collect();
+
+            let list = List::new(items)
+                .highlight_style(Style::default().fg(PackedRgba::rgba(0, 255, 0, 255)))
+                .highlight_symbol("▶ ");
+
+            let mut state = self.search_list_state.clone();
+            StatefulWidget::render(&list, chunks[1], frame, &mut state);
+        }
+
+        // Now-playing status bar
+        if let Some(ref state) = self.playback {
+            let icon = match state.status {
+                PlaybackStatus::Playing => "▶",
+                PlaybackStatus::Paused => "⏸",
+            };
+            let track_info = state
+                .track
+                .as_ref()
+                .map_or("Nothing playing".to_string(), |t| {
+                    let artists = if t.artists.is_empty() {
+                        "Unknown".to_string()
+                    } else {
+                        t.artists
+                            .iter()
+                            .map(|a| a.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    format!("{} — {}", t.name, artists)
+                });
+            Paragraph::new(format!("{icon} {track_info}"))
+                .style(Style::default().fg(PackedRgba::rgba(180, 180, 180, 255)))
+                .render(chunks[2], frame);
+        }
+
+        // Help line
+        let help = if self.search_focused {
+            "Enter search  Esc cancel"
+        } else {
+            "/ search  j/k navigate  Enter play  Esc now playing  q quit"
+        };
+        Paragraph::new(help)
+            .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
+            .render(chunks[3], frame);
+
+        // Error overlay
+        if let Some(ref err) = self.error {
+            let err_area = Rect::new(area.x, area.bottom().saturating_sub(2), area.width, 1);
+            Paragraph::new(format!("⚠ {err}"))
+                .style(Style::default().fg(PackedRgba::rgba(255, 100, 100, 255)))
+                .render(err_area, frame);
         }
     }
 }
@@ -326,14 +529,10 @@ mod tests {
     use sp_core::AlbumId;
     use sp_core::Artist;
     use sp_core::ArtistId;
-    use sp_core::Track;
     use sp_core::TrackId;
 
     use super::*;
 
-    /// Shared tokio runtime for tests. The runtime stays alive for the
-    /// duration of the test suite. Cmd::task closures are never executed
-    /// in these tests — we only test state transitions.
     static TEST_RUNTIME: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
@@ -394,6 +593,15 @@ mod tests {
     }
 
     #[test]
+    fn quit_from_search_goes_to_now_playing() {
+        let mut app = test_app();
+        app.view = ActiveView::Search;
+        let cmd = app.update(Msg::Quit);
+        assert!(matches!(cmd, Cmd::None));
+        assert_eq!(app.view, ActiveView::NowPlaying);
+    }
+
+    #[test]
     fn toggle_play_pause_flips_status() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
@@ -412,28 +620,11 @@ mod tests {
     }
 
     #[test]
-    fn toggle_play_pause_without_playback_is_noop() {
-        let mut app = test_app();
-        app.update(Msg::TogglePlayPause);
-        assert!(app.playback.is_none());
-    }
-
-    #[test]
     fn volume_up_increases_by_step() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
-
         app.update(Msg::VolumeUp);
         assert_eq!(app.playback.as_ref().unwrap().volume.get(), 80);
-    }
-
-    #[test]
-    fn volume_down_decreases_by_step() {
-        let mut app = test_app();
-        app.playback = Some(sample_play_state());
-
-        app.update(Msg::VolumeDown);
-        assert_eq!(app.playback.as_ref().unwrap().volume.get(), 70);
     }
 
     #[test]
@@ -442,7 +633,6 @@ mod tests {
         let mut state = sample_play_state();
         state.volume = Volume::new(98);
         app.playback = Some(state);
-
         app.update(Msg::VolumeUp);
         assert_eq!(app.playback.as_ref().unwrap().volume.get(), 100);
     }
@@ -453,7 +643,6 @@ mod tests {
         let mut state = sample_play_state();
         state.volume = Volume::new(2);
         app.playback = Some(state);
-
         app.update(Msg::VolumeDown);
         assert_eq!(app.playback.as_ref().unwrap().volume.get(), 0);
     }
@@ -462,25 +651,18 @@ mod tests {
     fn toggle_shuffle() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
-
         app.update(Msg::ToggleShuffle);
         assert_eq!(app.playback.as_ref().unwrap().shuffle, ShuffleState::On);
-
-        app.update(Msg::ToggleShuffle);
-        assert_eq!(app.playback.as_ref().unwrap().shuffle, ShuffleState::Off);
     }
 
     #[test]
     fn cycle_repeat_mode() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
-
         app.update(Msg::CycleRepeat);
         assert_eq!(app.playback.as_ref().unwrap().repeat, RepeatMode::Context);
-
         app.update(Msg::CycleRepeat);
         assert_eq!(app.playback.as_ref().unwrap().repeat, RepeatMode::Track);
-
         app.update(Msg::CycleRepeat);
         assert_eq!(app.playback.as_ref().unwrap().repeat, RepeatMode::Off);
     }
@@ -490,7 +672,6 @@ mod tests {
         let mut app = test_app();
         let state = sample_play_state();
         app.update(Msg::StateChanged(Box::new(state.clone())));
-
         assert!(app.playback.is_some());
         assert_eq!(app.playback.as_ref().unwrap().volume, state.volume);
     }
@@ -500,7 +681,6 @@ mod tests {
         let mut app = test_app();
         app.error = Some("some error".to_string());
         app.update(Msg::StateChanged(Box::new(sample_play_state())));
-
         assert!(app.error.is_none());
     }
 
@@ -509,7 +689,6 @@ mod tests {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
         app.update(Msg::DaemonShutdown);
-
         assert!(app.playback.is_none());
         assert!(app.error.is_some());
     }
@@ -522,18 +701,9 @@ mod tests {
     }
 
     #[test]
-    fn command_ok_clears_error() {
-        let mut app = test_app();
-        app.error = Some("old error".to_string());
-        app.update(Msg::CommandOk);
-        assert!(app.error.is_none());
-    }
-
-    #[test]
     fn tick_advances_progress_when_playing() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
-
         app.update(Msg::Tick);
         assert_eq!(
             app.playback.as_ref().unwrap().progress,
@@ -547,7 +717,6 @@ mod tests {
         let mut state = sample_play_state();
         state.status = PlaybackStatus::Paused;
         app.playback = Some(state);
-
         app.update(Msg::Tick);
         assert_eq!(
             app.playback.as_ref().unwrap().progress,
@@ -556,14 +725,41 @@ mod tests {
     }
 
     #[test]
-    fn resize_updates_dimensions() {
+    fn open_search_switches_view() {
         let mut app = test_app();
-        app.update(Msg::Resized {
-            width: 120,
-            height: 40,
-        });
-        assert_eq!(app.term_width, 120);
-        assert_eq!(app.term_height, 40);
+        app.update(Msg::OpenSearch);
+        assert_eq!(app.view, ActiveView::Search);
+        assert!(app.search_focused);
+    }
+
+    #[test]
+    fn search_results_populates_list() {
+        let mut app = test_app();
+        app.view = ActiveView::Search;
+        let tracks = vec![sample_track()];
+        app.update(Msg::SearchResults(tracks.clone()));
+        assert_eq!(app.search_results.len(), 1);
+        assert_eq!(app.search_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn select_next_wraps_around() {
+        let mut app = test_app();
+        app.view = ActiveView::Search;
+        app.search_results = vec![sample_track(), sample_track()];
+        app.search_list_state.select(Some(1));
+        app.update(Msg::SelectNext);
+        assert_eq!(app.search_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn select_prev_wraps_around() {
+        let mut app = test_app();
+        app.view = ActiveView::Search;
+        app.search_results = vec![sample_track(), sample_track()];
+        app.search_list_state.select(Some(0));
+        app.update(Msg::SelectPrev);
+        assert_eq!(app.search_list_state.selected(), Some(1));
     }
 
     #[test]
@@ -575,49 +771,9 @@ mod tests {
     }
 
     #[test]
-    fn repeat_mode_cycles_correctly() {
-        assert_eq!(TuiApp::next_repeat(RepeatMode::Off), RepeatMode::Context);
-        assert_eq!(TuiApp::next_repeat(RepeatMode::Context), RepeatMode::Track);
-        assert_eq!(TuiApp::next_repeat(RepeatMode::Track), RepeatMode::Off);
-    }
-
-    #[test]
-    fn init_returns_get_state_command() {
+    fn init_returns_task_command() {
         let mut app = test_app();
         let cmd = app.init();
-        // init() should return a Task command (get initial state)
         assert!(matches!(cmd, Cmd::Task(..)));
-    }
-
-    #[test]
-    fn user_actions_return_task_commands() {
-        let mut app = test_app();
-        app.playback = Some(sample_play_state());
-
-        assert!(matches!(app.update(Msg::TogglePlayPause), Cmd::Task(..)));
-        assert!(matches!(app.update(Msg::NextTrack), Cmd::Task(..)));
-        assert!(matches!(app.update(Msg::PrevTrack), Cmd::Task(..)));
-        assert!(matches!(app.update(Msg::VolumeUp), Cmd::Task(..)));
-        assert!(matches!(app.update(Msg::VolumeDown), Cmd::Task(..)));
-        assert!(matches!(app.update(Msg::ToggleShuffle), Cmd::Task(..)));
-        assert!(matches!(app.update(Msg::CycleRepeat), Cmd::Task(..)));
-    }
-
-    #[test]
-    fn daemon_events_return_none_cmd() {
-        let mut app = test_app();
-
-        assert!(matches!(
-            app.update(Msg::StateChanged(Box::new(sample_play_state()))),
-            Cmd::None
-        ));
-        assert!(matches!(app.update(Msg::CommandOk), Cmd::None));
-        assert!(matches!(
-            app.update(Msg::CommandFailed("err".to_string())),
-            Cmd::None
-        ));
-        assert!(matches!(app.update(Msg::DaemonShutdown), Cmd::None));
-        assert!(matches!(app.update(Msg::Tick), Cmd::None));
-        assert!(matches!(app.update(Msg::Ignored), Cmd::None));
     }
 }

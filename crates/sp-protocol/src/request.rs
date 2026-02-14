@@ -5,6 +5,7 @@ use serde::Serialize;
 use sp_core::DeviceId;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
+use sp_core::TrackId;
 use sp_core::Volume;
 
 /// Client-to-daemon commands.
@@ -26,6 +27,7 @@ pub enum Request {
     Transfer { device_id: DeviceId },
     Search { query: String },
     GetQueue,
+    PlayTrack { track_id: TrackId },
 }
 
 #[cfg(test)]
@@ -141,6 +143,16 @@ mod tests {
                 volume: Volume::new(50)
             }
         );
+    }
+
+    #[test]
+    fn play_track_serde_roundtrip() {
+        let req = Request::PlayTrack {
+            track_id: sp_core::TrackId::new("abc123".to_string()),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(req, parsed);
     }
 
     #[test]

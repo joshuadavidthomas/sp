@@ -30,6 +30,7 @@ use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 use sp_core::Track;
+use sp_core::TrackId;
 use sp_core::Volume;
 use tokio::sync::Mutex;
 use tracing::debug;
@@ -376,6 +377,19 @@ impl PlaybackProvider for SpotifyProvider {
         let client = self.rspotify_client().await?;
         client
             .transfer_playback(device_id.as_str(), Some(true))
+            .await
+            .map_err(Self::web_api_err)
+    }
+
+    async fn play_track(&self, track_id: &TrackId) -> Result<(), Self::Error> {
+        let client = self.rspotify_client().await?;
+        let id = rspotify::model::TrackId::from_id(track_id.as_str()).map_err(|e| {
+            SpotifyError::WebApi {
+                reason: format!("invalid track id: {e}"),
+            }
+        })?;
+        client
+            .start_uris_playback([rspotify::model::PlayableId::Track(id)], None, None, None)
             .await
             .map_err(Self::web_api_err)
     }

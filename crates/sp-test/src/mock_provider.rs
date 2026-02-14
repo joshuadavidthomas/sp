@@ -10,6 +10,7 @@ use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 use sp_core::Track;
+use sp_core::TrackId;
 use sp_core::Volume;
 
 /// Error type for [`MockProvider`].
@@ -132,6 +133,12 @@ impl PlaybackProvider for MockProvider {
 
     async fn transfer(&self, _device_id: &DeviceId) -> Result<(), Self::Error> {
         self.check_fail()?;
+        Ok(())
+    }
+
+    async fn play_track(&self, _track_id: &TrackId) -> Result<(), Self::Error> {
+        self.check_fail()?;
+        self.state.lock().unwrap().status = PlaybackStatus::Playing;
         Ok(())
     }
 }

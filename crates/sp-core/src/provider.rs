@@ -7,6 +7,7 @@ use crate::PlayState;
 use crate::RepeatMode;
 use crate::ShuffleState;
 use crate::Track;
+use crate::TrackId;
 use crate::Volume;
 
 /// Authentication status returned by [`AuthProvider::status`].
@@ -48,6 +49,10 @@ pub trait PlaybackProvider: Send + Sync {
     fn transfer(
         &self,
         device_id: &DeviceId,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    fn play_track(
+        &self,
+        track_id: &TrackId,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }
 
@@ -116,6 +121,13 @@ impl<P: PlaybackProvider> PlaybackProvider for Arc<P> {
         device_id: &DeviceId,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send {
         (**self).transfer(device_id)
+    }
+
+    fn play_track(
+        &self,
+        track_id: &TrackId,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        (**self).play_track(track_id)
     }
 }
 

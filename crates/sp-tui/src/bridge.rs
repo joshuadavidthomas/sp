@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use ftui::Cmd;
 use sp_client::Client;
 use sp_core::PlayState;
+use sp_core::TrackId;
 use sp_core::Volume;
 use sp_protocol::Request;
 use sp_protocol::Response;
@@ -77,5 +78,20 @@ impl DaemonBridge {
     /// Create a command to set the volume.
     pub fn cmd_set_volume(&self, volume: Volume) -> Cmd<Msg> {
         self.cmd_fire_and_forget(Request::SetVolume { volume })
+    }
+
+    /// Create a command that searches for tracks.
+    pub fn cmd_search(&self, query: String) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(move || match bridge.request(Request::Search { query }) {
+            Ok(Response::SearchResults(tracks)) => Msg::SearchResults(tracks),
+            Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+            Err(e) => Msg::CommandFailed(e.to_string()),
+        })
+    }
+
+    /// Create a command that plays a specific track by ID.
+    pub fn cmd_play_track(&self, track_id: TrackId) -> Cmd<Msg> {
+        self.cmd_fire_and_forget(Request::PlayTrack { track_id })
     }
 }

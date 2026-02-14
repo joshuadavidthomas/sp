@@ -25,14 +25,9 @@ fn main() -> Result<()> {
 }
 
 /// Launch the TUI as the default action.
-fn launch_tui(fullscreen: bool) -> Result<()> {
+fn launch_tui(_fullscreen: bool) -> Result<()> {
     let runtime = RuntimePaths::resolve()?;
-
-    if fullscreen {
-        sp_tui::run_fullscreen(runtime.socket)?;
-    } else {
-        sp_tui::run_inline(runtime.socket)?;
-    }
+    sp_tui::run_fullscreen(runtime.socket)?;
     Ok(())
 }
 
