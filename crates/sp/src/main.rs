@@ -1,5 +1,6 @@
 mod cli;
 mod cmd;
+mod config;
 mod paths;
 mod provider;
 
@@ -11,29 +12,34 @@ use crate::cli::AuthCommand;
 use crate::cli::Cli;
 use crate::cli::Command;
 use crate::cli::DaemonCommand;
+use crate::config::Config;
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Command::Auth { command } => match command {
-            AuthCommand::Login => tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()?
-                .block_on(cmd::auth::login()),
-            AuthCommand::Logout => cmd::auth::logout(),
-            AuthCommand::Status => cmd::auth::status(),
-        },
+        Command::Auth { command } => {
+            let config = Config::load()?;
+            match command {
+                AuthCommand::Login => tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(cmd::auth::login(&config)),
+                AuthCommand::Logout => cmd::auth::logout(&config),
+                AuthCommand::Status => cmd::auth::status(&config),
+            }
+        }
         Command::Daemon { command } => match command {
             DaemonCommand::Start { detach } => {
                 if detach {
                     cmd::daemon::start_detached()
                 } else {
+                    let config = Config::load()?;
                     init_tracing();
                     tokio::runtime::Builder::new_multi_thread()
                         .enable_all()
                         .build()?
-                        .block_on(cmd::daemon::start())
+                        .block_on(cmd::daemon::start(&config))
                 }
             }
             DaemonCommand::Stop => cmd::daemon::stop(),

@@ -2,6 +2,7 @@ use anyhow::Context;
 use anyhow::Result;
 use sp_spotify::SpotifyAuth;
 
+use crate::config::Config;
 use crate::paths;
 
 /// A music provider that the binary knows how to authenticate.
@@ -53,10 +54,9 @@ impl Provider {
 ///
 /// Right now there's only Spotify. When more providers are added,
 /// they get appended here (gated behind feature flags or config).
-pub fn available() -> Result<Vec<Provider>> {
+pub fn available(config: &Config) -> Result<Vec<Provider>> {
     let data_dir = paths::spotify_data_dir()?;
-    let client_id = paths::client_id()?;
-    let auth = SpotifyAuth::new(client_id, data_dir);
+    let auth = SpotifyAuth::new(config.client_id.clone(), data_dir);
 
     Ok(vec![Provider::Spotify(auth)])
 }

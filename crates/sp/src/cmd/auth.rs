@@ -1,6 +1,7 @@
 use anyhow::Result;
 use anyhow::bail;
 
+use crate::config::Config;
 use crate::provider;
 use crate::provider::Provider;
 
@@ -8,8 +9,8 @@ use crate::provider::Provider;
 ///
 /// With a single provider available, auto-selects it. When multiple
 /// providers exist, a selection prompt will be shown.
-pub async fn login() -> Result<()> {
-    let provider = select_provider()?;
+pub async fn login(config: &Config) -> Result<()> {
+    let provider = select_provider(config)?;
 
     println!("logging in to {}...", provider.name());
     provider.login().await?;
@@ -23,8 +24,8 @@ pub async fn login() -> Result<()> {
 }
 
 /// Log out of a provider.
-pub fn logout() -> Result<()> {
-    let provider = select_provider()?;
+pub fn logout(config: &Config) -> Result<()> {
+    let provider = select_provider(config)?;
 
     provider.logout()?;
     println!("logged out of {}", provider.name());
@@ -33,8 +34,8 @@ pub fn logout() -> Result<()> {
 }
 
 /// Show authentication status for all providers.
-pub fn status() -> Result<()> {
-    let providers = provider::available()?;
+pub fn status(config: &Config) -> Result<()> {
+    let providers = provider::available(config)?;
 
     if providers.is_empty() {
         println!("no providers configured");
@@ -56,8 +57,8 @@ pub fn status() -> Result<()> {
 /// Auto-selects when there's exactly one. Returns an error when none
 /// are configured. When multiple providers are available, this will
 /// eventually show a selection prompt — for now it picks the first.
-fn select_provider() -> Result<Provider> {
-    let mut providers = provider::available()?;
+fn select_provider(config: &Config) -> Result<Provider> {
+    let mut providers = provider::available(config)?;
 
     match providers.len() {
         0 => bail!("no providers configured"),

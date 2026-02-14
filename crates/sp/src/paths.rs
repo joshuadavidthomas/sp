@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use anyhow::Result;
-use anyhow::bail;
 
 /// Resolved runtime paths for the daemon.
 pub struct RuntimePaths {
@@ -42,18 +41,9 @@ pub fn spotify_data_dir() -> Result<PathBuf> {
     Ok(data_dir.join("sp").join("spotify"))
 }
 
-/// Read the Spotify client ID from the `SP_CLIENT_ID` environment variable.
-///
-/// Configuration file support will be added in a later phase.
-///
-/// # Errors
-///
-/// Returns an error if the variable is not set or is empty.
-pub fn client_id() -> Result<String> {
-    let id = std::env::var("SP_CLIENT_ID")
-        .context("SP_CLIENT_ID environment variable not set — see docs/spotify-setup.md")?;
-    if id.is_empty() {
-        bail!("SP_CLIENT_ID is set but empty");
-    }
-    Ok(id)
+/// Path to the config file (`$XDG_CONFIG_HOME/sp/config.toml`).
+pub fn config_path() -> Result<PathBuf> {
+    let config_dir =
+        dirs::config_dir().context("could not determine config directory — is $HOME set?")?;
+    Ok(config_dir.join("sp").join("config.toml"))
 }

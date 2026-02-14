@@ -3,30 +3,18 @@ use std::path::Path;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
-use sp_daemon::DaemonConfig;
-use sp_spotify::SpotifyConfig;
 use tracing::info;
 
-use crate::paths;
+use crate::config::Config;
 use crate::paths::RuntimePaths;
 
 /// Start the daemon in the foreground.
 ///
 /// Blocks until the daemon receives SIGTERM or SIGINT.
-pub async fn start() -> Result<()> {
-    let runtime = RuntimePaths::resolve()?;
-    let data_dir = paths::spotify_data_dir()?;
-    let client_id = paths::client_id()?;
+pub async fn start(config: &Config) -> Result<()> {
+    let daemon_config = config.daemon_config()?;
 
-    let config = DaemonConfig {
-        socket_path: runtime.socket,
-        pid_path: runtime.pid,
-        client_id,
-        data_dir,
-        spotify: SpotifyConfig::default(),
-    };
-
-    sp_daemon::start(config)
+    sp_daemon::start(daemon_config)
         .await
         .context("daemon exited with an error")
 }
