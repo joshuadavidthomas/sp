@@ -34,6 +34,10 @@ type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Response>>>>;
 ///
 /// The client spawns background tasks for reading from and writing to
 /// the socket. Drop the client to shut down the connection.
+///
+/// If the connection drops, call [`reconnect`](Self::reconnect) to
+/// re-establish it. Existing event subscribers are preserved across
+/// reconnections.
 pub struct Client {
     socket_path: PathBuf,
     next_id: AtomicU64,
@@ -41,8 +45,8 @@ pub struct Client {
     pending: PendingMap,
     event_tx: broadcast::Sender<Event>,
     timeout: Duration,
-    _reader_task: tokio::task::JoinHandle<()>,
-    _writer_task: tokio::task::JoinHandle<()>,
+    reader_task: tokio::task::JoinHandle<()>,
+    writer_task: tokio::task::JoinHandle<()>,
 }
 
 impl Client {
@@ -91,8 +95,8 @@ impl Client {
             pending,
             event_tx,
             timeout,
-            _reader_task: reader_task,
-            _writer_task: writer_task,
+            reader_task,
+            writer_task,
         }
     }
 
@@ -158,6 +162,56 @@ impl Client {
     pub async fn ping(&self) -> Result<(), ClientError> {
         let response = self.request(Request::Ping).await?;
         debug_assert_eq!(response, Response::Pong);
+        Ok(())
+    }
+
+    /// Check whether the connection is still alive.
+    ///
+    /// Returns `false` once the reader task has exited (the socket
+    /// was closed by the server or an I/O error occurred). This is a
+    /// cheap, non-blocking check — it does not send any data.
+    #[must_use]
+    pub fn is_connected(&self) -> bool {
+        !self.reader_task.is_finished()
+    }
+
+    /// Reconnect to the daemon after a broken connection.
+    ///
+    /// Aborts the old reader/writer tasks, wakes any pending requests
+    /// with [`ClientError::Disconnected`], and opens a fresh socket.
+    /// Existing event subscribers (from [`subscribe`](Self::subscribe))
+    /// are preserved.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ClientError::Connect`] if the socket cannot be reached.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the internal pending-requests mutex is poisoned.
+    pub async fn reconnect(&mut self) -> Result<(), ClientError> {
+        // Tear down old connection
+        self.reader_task.abort();
+        self.writer_task.abort();
+
+        // Wake all pending requests — they'll get Disconnected
+        let old_pending = std::mem::take(&mut *self.pending.lock().unwrap());
+        drop(old_pending);
+
+        // Establish new connection
+        let stream = connect_to_socket(&self.socket_path).await?;
+        let (read_half, write_half) = stream.into_split();
+
+        let (outbound_tx, outbound_rx) = mpsc::channel::<String>(OUTBOUND_CHANNEL_CAPACITY);
+
+        self.reader_task = tokio::spawn(reader_loop(
+            read_half,
+            Arc::clone(&self.pending),
+            self.event_tx.clone(),
+        ));
+        self.writer_task = tokio::spawn(writer_loop(write_half, outbound_rx));
+        self.outbound_tx = outbound_tx;
+
         Ok(())
     }
 
@@ -457,7 +511,162 @@ mod tests {
         assert!(!daemon_is_running(&socket_path).await);
     }
 
-    #[tokio::test]
+    /// Poll until the client detects the disconnect (or give up after 2s).
+    async fn wait_for_disconnect(client: &Client) {
+        for _ in 0..200 {
+            if !client.is_connected() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("client did not detect disconnect within 2s");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn is_connected_reflects_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let (socket_path, handle, server_task) = start_server(&dir).await;
+
+        let client = Client::connect(&socket_path).await.unwrap();
+        assert!(client.is_connected());
+
+        handle.shutdown();
+        server_task.await.unwrap();
+        wait_for_disconnect(&client).await;
+
+        assert!(!client.is_connected());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reconnects_after_server_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket_path = dir.path().join("test.sock");
+        let pid_path = dir.path().join("test.pid");
+
+        // Start first server
+        let (server, handle) =
+            Server::new(MockProvider::new(), socket_path.clone(), pid_path.clone());
+        let server_task = tokio::spawn(async move { server.run().await.unwrap() });
+        for _ in 0..50 {
+            if socket_path.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        let mut client = Client::connect(&socket_path).await.unwrap();
+        client.ping().await.unwrap();
+
+        // Shut down first server
+        handle.shutdown();
+        server_task.await.unwrap();
+        wait_for_disconnect(&client).await;
+
+        assert!(!client.is_connected());
+
+        // Start second server on same socket path
+        let (server, handle) =
+            Server::new(MockProvider::new(), socket_path.clone(), pid_path.clone());
+        let server_task = tokio::spawn(async move { server.run().await.unwrap() });
+        for _ in 0..50 {
+            if socket_path.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        // Reconnect
+        client.reconnect().await.unwrap();
+        assert!(client.is_connected());
+        client.ping().await.unwrap();
+
+        handle.shutdown();
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn event_subscribers_survive_reconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket_path = dir.path().join("test.sock");
+        let pid_path = dir.path().join("test.pid");
+
+        // Start first server
+        let (server, handle) =
+            Server::new(MockProvider::new(), socket_path.clone(), pid_path.clone());
+        let server_task = tokio::spawn(async move { server.run().await.unwrap() });
+        for _ in 0..50 {
+            if socket_path.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        let mut client = Client::connect(&socket_path).await.unwrap();
+        let mut events = client.subscribe();
+        client.ping().await.unwrap();
+
+        // Shut down first server — subscriber may receive Shutdown event
+        handle.shutdown();
+        server_task.await.unwrap();
+        wait_for_disconnect(&client).await;
+
+        // Drain any events from the old connection (e.g. Shutdown)
+        while events.try_recv().is_ok() {}
+
+        // Start second server
+        let (server, handle) =
+            Server::new(MockProvider::new(), socket_path.clone(), pid_path.clone());
+        let server_task = tokio::spawn(async move { server.run().await.unwrap() });
+        for _ in 0..50 {
+            if socket_path.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        // Reconnect and push an event
+        client.reconnect().await.unwrap();
+        client.ping().await.unwrap();
+
+        let state = PlayState {
+            track: None,
+            status: PlaybackStatus::Playing,
+            progress: Duration::ZERO,
+            shuffle: ShuffleState::Off,
+            repeat: RepeatMode::Off,
+            volume: Volume::new(42),
+        };
+        handle.push_event(Event::StateChanged(Box::new(state)));
+
+        // The subscriber created before reconnect should still receive events
+        let event = tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .expect("timed out waiting for event after reconnect")
+            .expect("event channel closed");
+
+        assert!(matches!(event, Event::StateChanged(_)));
+
+        handle.shutdown();
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reconnect_to_missing_socket_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (socket_path, handle, server_task) = start_server(&dir).await;
+
+        let mut client = Client::connect(&socket_path).await.unwrap();
+        client.ping().await.unwrap();
+
+        handle.shutdown();
+        server_task.await.unwrap();
+
+        // Socket is gone — reconnect should fail
+        let err = client.reconnect().await.err().unwrap();
+        assert!(matches!(err, ClientError::Connect { .. }));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn disconnected_after_server_shutdown() {
         let dir = tempfile::tempdir().unwrap();
         let (socket_path, handle, server_task) = start_server(&dir).await;
@@ -467,9 +676,7 @@ mod tests {
 
         handle.shutdown();
         server_task.await.unwrap();
-
-        // Give the reader task time to notice the disconnect
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        wait_for_disconnect(&client).await;
 
         let result = client.request(Request::Ping).await;
         assert!(

@@ -71,12 +71,10 @@ pub(crate) async fn handle_connection<P>(
         }
     }
 
-    // Cleanup: stop reading, let event forwarder drain remaining events
-    // (including Event::Shutdown), then close the writer.
+    // Cleanup: stop reading, close the writer once all pending messages
+    // (including Event::Shutdown) have been sent.
     reader_task.abort();
     drop(outbound_tx);
-    // event_task continues until the broadcast sender is dropped by the
-    // server, ensuring the Shutdown event reaches the client.
     let _ = tokio::join!(writer_task, event_task, reader_task);
 }
 
@@ -128,6 +126,7 @@ async fn event_forwarder(
     loop {
         match event_rx.recv().await {
             Ok(event) => {
+                let is_shutdown = matches!(event, Event::Shutdown);
                 let msg = Message::Event { event };
                 match msg.to_line() {
                     Ok(line) => {
@@ -138,6 +137,11 @@ async fn event_forwarder(
                     Err(e) => {
                         tracing::warn!("failed to serialize event: {e}");
                     }
+                }
+                // Shutdown is the last event — exit so the writer can
+                // drain and close the socket.
+                if is_shutdown {
+                    break;
                 }
             }
             Err(broadcast::error::RecvError::Lagged(n)) => {
