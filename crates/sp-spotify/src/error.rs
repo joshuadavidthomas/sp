@@ -1,4 +1,11 @@
 /// Errors produced by the Spotify provider.
+///
+/// Several variants carry `{ reason: String }` because the underlying
+/// errors from rspotify and librespot are opaque strings or complex
+/// foreign types we don't want in our public API. When concrete
+/// recovery patterns emerge (e.g., retry on rate limit, re-auth on
+/// token expiry), replace the relevant String variants with structured
+/// data that callers can match on programmatically.
 #[derive(Debug, thiserror::Error)]
 pub enum SpotifyError {
     #[error("not authenticated — run `sp auth login` first")]

@@ -3,6 +3,7 @@ use std::path::Path;
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
+use tracing::debug;
 use tracing::info;
 
 use crate::config::Config;
@@ -21,14 +22,14 @@ pub async fn start(config: &Config) -> Result<()> {
 
 /// Start the daemon in the background by re-spawning the current binary.
 ///
-/// Launches `sp daemon start` as a detached child process, waits briefly
-/// to confirm it started, then exits.
+/// Launches `sp daemon start` as a detached child process, polls for the
+/// socket to appear (confirming initialization), and reports the result.
 pub fn start_detached() -> Result<()> {
+    let runtime = RuntimePaths::resolve()?;
     let exe = std::env::current_exe().context("could not determine path to sp binary")?;
 
-    // Inherit environment (including SP_CLIENT_ID) but detach stdio so
-    // the child survives the parent exiting.
-    let child = std::process::Command::new(exe)
+    // Detach stdio so the child survives the parent exiting.
+    let mut child = std::process::Command::new(exe)
         .args(["daemon", "start"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -36,7 +37,23 @@ pub fn start_detached() -> Result<()> {
         .spawn()
         .context("failed to spawn daemon process")?;
 
-    println!("daemon started (pid {})", child.id());
+    let pid = child.id();
+
+    // Poll for up to ~5 s, checking that the child hasn't crashed and
+    // the socket has appeared (meaning the server is accepting connections).
+    for _ in 0..50 {
+        if let Some(status) = child.try_wait().context("failed to check daemon process")? {
+            bail!("daemon process exited immediately (exit status: {status})");
+        }
+        if runtime.socket.exists() {
+            println!("daemon started (pid {pid})");
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+
+    println!("daemon spawned (pid {pid}) but not yet ready after 5 s");
+    println!("  check `sp daemon status` or logs for details");
     Ok(())
 }
 
@@ -100,7 +117,13 @@ pub fn status() -> Result<()> {
 /// or contains unparseable content.
 fn read_pid(path: &Path) -> Result<Option<u32>> {
     match std::fs::read_to_string(path) {
-        Ok(contents) => Ok(contents.trim().parse::<u32>().ok()),
+        Ok(contents) => {
+            let pid = contents.trim().parse::<u32>().ok();
+            if pid.is_none() && !contents.trim().is_empty() {
+                debug!(path = %path.display(), contents = contents.trim(), "ignoring unparseable PID file");
+            }
+            Ok(pid)
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("failed to read PID file at {}", path.display())),
     }

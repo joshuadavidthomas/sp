@@ -39,6 +39,12 @@ use crate::auth::SpotifyAuth;
 use crate::convert;
 
 /// Configuration for the Spotify provider.
+///
+/// Plain DTO with sensible defaults via [`Default`]. Validation of
+/// user-provided values (e.g., from config files) happens at the
+/// application config boundary before this struct is built. If
+/// invariants are needed later, add a constructor and make fields
+/// private.
 #[derive(Debug, Clone)]
 pub struct SpotifyConfig {
     pub device_name: String,

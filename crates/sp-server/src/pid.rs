@@ -42,7 +42,17 @@ impl PidFile {
 
     fn read_pid(path: &Path) -> Result<Option<u32>, ServerError> {
         match std::fs::read_to_string(path) {
-            Ok(contents) => Ok(contents.trim().parse::<u32>().ok()),
+            Ok(contents) => {
+                let pid = contents.trim().parse::<u32>().ok();
+                if pid.is_none() && !contents.trim().is_empty() {
+                    tracing::debug!(
+                        path = %path.display(),
+                        contents = contents.trim(),
+                        "ignoring unparseable PID file",
+                    );
+                }
+                Ok(pid)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(source) => Err(ServerError::PidFile {
                 path: path.to_owned(),

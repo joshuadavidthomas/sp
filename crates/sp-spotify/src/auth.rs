@@ -110,6 +110,10 @@ impl SpotifyAuth {
 
     /// Remove cached credentials and refresh token.
     ///
+    /// Uses synchronous file I/O — acceptable because the files are
+    /// tiny (< 1 KB) and this runs at most once per session. Switch
+    /// to `tokio::fs` if this ever becomes a hot path.
+    ///
     /// # Errors
     ///
     /// Returns [`SpotifyError::Io`] if the files cannot be deleted.
@@ -160,6 +164,7 @@ impl SpotifyAuth {
         .map_err(Into::into)
     }
 
+    /// Synchronous file I/O — same rationale as [`logout`](Self::logout).
     fn save_refresh_token(&self, token: &str) -> Result<(), SpotifyError> {
         let path = self.data_dir.join("refresh_token");
         ensure_dir(path.parent().expect("refresh_token has a parent dir"))?;

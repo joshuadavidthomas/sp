@@ -7,12 +7,16 @@ use crate::paths;
 
 /// A music provider that the binary knows how to authenticate.
 ///
-/// Each variant wraps the provider-specific auth handle. The `sp`
-/// binary is the composition root — it's the only place that knows
-/// which provider crates are compiled in.
+/// Each variant wraps the provider's **auth handle**, not the full
+/// provider (e.g. [`SpotifyAuth`], not `SpotifyProvider`). CLI auth
+/// commands only need the auth layer — starting the full playback
+/// stack (librespot session, Spirc, audio player) just to check
+/// status or log out would be wasteful and incorrect. The daemon
+/// creates the full provider; this enum is strictly for CLI auth.
 ///
-/// When a new provider (Plex, Jellyfin, local files) is added,
-/// add a variant here and wire it into the match arms.
+/// The `sp` binary is the composition root — it's the only place
+/// that knows which provider crates are compiled in. When a new
+/// provider is added, add a variant here and wire it in.
 pub enum Provider {
     Spotify(SpotifyAuth),
 }
