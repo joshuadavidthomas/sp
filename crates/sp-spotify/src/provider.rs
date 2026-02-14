@@ -79,6 +79,8 @@ struct SpotifyRuntime {
     spirc: Spirc,
     rspotify: AuthCodePkceSpotify,
     _mixer: Arc<dyn Mixer>,
+    /// Our own Spotify Connect device ID, discovered after Spirc registration.
+    device_id: Option<String>,
 }
 
 impl SpotifyProvider {
@@ -162,6 +164,31 @@ impl SpotifyProvider {
 
         let rspotify = self.make_rspotify_client()?;
 
+        // Discover our own device ID by polling the devices endpoint.
+        // Spirc registration is async — the device may take a moment to appear.
+        let device_id = self
+            .discover_self_device_id(&rspotify, &self.config.device_name)
+            .await;
+
+        if let Some(ref id) = device_id {
+            info!("discovered local device id: {id}");
+            // Transfer playback to ourselves so all commands target
+            // the local player from the start.
+            if let Err(e) = rspotify
+                .transfer_playback(id, Some(false))
+                .await
+                .map_err(Self::web_api_err)
+            {
+                debug!("initial transfer to self failed (ok if nothing is playing): {e}");
+            }
+        } else {
+            debug!(
+                "could not discover local device '{}' — playback commands \
+                 will target the currently active Spotify device",
+                self.config.device_name
+            );
+        }
+
         let mut guard = self.inner.lock().await;
         *guard = Some(SpotifyRuntime {
             session,
@@ -169,6 +196,7 @@ impl SpotifyProvider {
             spirc,
             rspotify,
             _mixer: mixer_instance,
+            device_id,
         });
 
         Ok(())
@@ -242,6 +270,46 @@ impl SpotifyProvider {
     /// Clone the rspotify client from the runtime, dropping the lock
     /// before any `.await` calls. This avoids holding the mutex across
     /// async I/O operations.
+    /// Poll the Spotify devices endpoint until our Spirc device appears.
+    ///
+    /// Spirc registration is asynchronous — the device may take a few
+    /// seconds to show up in the API. Retries up to 5 times with 1-second
+    /// delays.
+    async fn discover_self_device_id(
+        &self,
+        client: &AuthCodePkceSpotify,
+        device_name: &str,
+    ) -> Option<String> {
+        for attempt in 1..=5 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            match client.device().await {
+                Ok(devices) => {
+                    if let Some(dev) = devices.iter().find(|d| d.name == device_name) {
+                        return dev.id.clone();
+                    }
+                    debug!(
+                        "attempt {attempt}/5: device '{device_name}' not yet visible \
+                         ({} devices found)",
+                        devices.len()
+                    );
+                }
+                Err(e) => {
+                    debug!("attempt {attempt}/5: device list request failed: {e}");
+                }
+            }
+        }
+        None
+    }
+
+    /// Get the device ID string to pass to Web API calls.
+    ///
+    /// Returns `Some(&str)` if our Spirc device was discovered,
+    /// `None` otherwise (falls back to Spotify's active device).
+    async fn own_device_id(&self) -> Option<String> {
+        let guard = self.inner.lock().await;
+        guard.as_ref().and_then(|rt| rt.device_id.clone())
+    }
+
     async fn rspotify_client(&self) -> Result<AuthCodePkceSpotify, SpotifyError> {
         let guard = self.inner.lock().await;
         let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
@@ -290,57 +358,74 @@ impl PlaybackProvider for SpotifyProvider {
 
     async fn play(&self) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
+        let dev = self.own_device_id().await;
         client
-            .resume_playback(None, None)
+            .resume_playback(dev.as_deref(), None)
             .await
             .map_err(Self::web_api_err)
     }
 
     async fn pause(&self) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
-        client.pause_playback(None).await.map_err(Self::web_api_err)
+        let dev = self.own_device_id().await;
+        client
+            .pause_playback(dev.as_deref())
+            .await
+            .map_err(Self::web_api_err)
     }
 
     async fn next(&self) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
-        client.next_track(None).await.map_err(Self::web_api_err)
+        let dev = self.own_device_id().await;
+        client
+            .next_track(dev.as_deref())
+            .await
+            .map_err(Self::web_api_err)
     }
 
     async fn previous(&self) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
-        client.previous_track(None).await.map_err(Self::web_api_err)
+        let dev = self.own_device_id().await;
+        client
+            .previous_track(dev.as_deref())
+            .await
+            .map_err(Self::web_api_err)
     }
 
     async fn seek(&self, position: Duration) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
+        let dev = self.own_device_id().await;
         let chrono_pos =
             chrono::Duration::milliseconds(i64::try_from(position.as_millis()).unwrap_or(i64::MAX));
         client
-            .seek_track(chrono_pos, None)
+            .seek_track(chrono_pos, dev.as_deref())
             .await
             .map_err(Self::web_api_err)
     }
 
     async fn set_volume(&self, volume: Volume) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
+        let dev = self.own_device_id().await;
         client
-            .volume(volume.get(), None)
+            .volume(volume.get(), dev.as_deref())
             .await
             .map_err(Self::web_api_err)
     }
 
     async fn set_shuffle(&self, shuffle: ShuffleState) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
+        let dev = self.own_device_id().await;
         client
-            .shuffle(shuffle.is_on(), None)
+            .shuffle(shuffle.is_on(), dev.as_deref())
             .await
             .map_err(Self::web_api_err)
     }
 
     async fn set_repeat(&self, mode: RepeatMode) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
+        let dev = self.own_device_id().await;
         client
-            .repeat(convert::repeat_mode_to_rspotify(mode), None)
+            .repeat(convert::repeat_mode_to_rspotify(mode), dev.as_deref())
             .await
             .map_err(Self::web_api_err)
     }
@@ -383,13 +468,19 @@ impl PlaybackProvider for SpotifyProvider {
 
     async fn play_track(&self, track_id: &TrackId) -> Result<(), Self::Error> {
         let client = self.rspotify_client().await?;
+        let dev = self.own_device_id().await;
         let id = rspotify::model::TrackId::from_id(track_id.as_str()).map_err(|e| {
             SpotifyError::WebApi {
                 reason: format!("invalid track id: {e}"),
             }
         })?;
         client
-            .start_uris_playback([rspotify::model::PlayableId::Track(id)], None, None, None)
+            .start_uris_playback(
+                [rspotify::model::PlayableId::Track(id)],
+                dev.as_deref(),
+                None,
+                None,
+            )
             .await
             .map_err(Self::web_api_err)
     }
