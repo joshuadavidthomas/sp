@@ -74,7 +74,7 @@ pub fn spawn_daemon_background() -> Result<SpawnOutcome> {
     // the socket has appeared (meaning the server is accepting connections).
     for _ in 0..50 {
         if let Some(status) = child.try_wait().context("failed to check daemon process")? {
-            bail!("daemon process exited immediately (exit status: {status})");
+            bail!("daemon process exited immediately ({status})");
         }
         if runtime.socket.exists() {
             return Ok(SpawnOutcome::Ready { pid });

@@ -356,10 +356,10 @@ The TUI connects to the daemon and displays playback state. All interaction goes
 
 ### 3.1 sp-tui
 
-- [ ] ftui App skeleton — Model, Message, Cmd wiring
-- [ ] App state struct — holds playback state, active view, UI state
-- [ ] Message types — daemon events, user input, internal UI events
-- [ ] Command types — send requests to daemon, subscribe to events
+- [x] ftui App skeleton — Model, Message, Cmd wiring
+- [x] App state struct — holds playback state, active view, UI state
+- [x] Message types — daemon events, user input, internal UI events
+- [x] Command types — send requests to daemon, subscribe to events
 
 ### 3.2 ftui + tokio bridge
 

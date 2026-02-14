@@ -80,7 +80,7 @@ impl ShuffleState {
 }
 
 /// Playback volume, clamped to 0–100.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct Volume(u8);
 
 impl Volume {
@@ -93,6 +93,16 @@ impl Volume {
     #[must_use]
     pub fn get(self) -> u8 {
         self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for Volume {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = u8::deserialize(deserializer)?;
+        Ok(Self::new(raw))
     }
 }
 
@@ -346,6 +356,12 @@ mod tests {
         let json = serde_json::to_string(&vol).unwrap();
         let parsed: Volume = serde_json::from_str(&json).unwrap();
         assert_eq!(vol, parsed);
+    }
+
+    #[test]
+    fn volume_deserialize_clamps_over_100() {
+        let vol: Volume = serde_json::from_str("200").unwrap();
+        assert_eq!(vol.get(), 100);
     }
 
     #[test]
