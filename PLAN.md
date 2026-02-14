@@ -267,16 +267,16 @@ File-based tests (tempfile):
 
 ### 1.5 sp-daemon
 
-- [ ] Daemon runtime — wires together sp-server and sp-spotify
-- [ ] Startup sequence — auth check, librespot session, socket listener
-- [ ] Graceful shutdown on SIGTERM/SIGINT
-- [ ] State coordination — playback events propagated to connected clients
+- [x] Daemon runtime — wires together sp-server and sp-spotify
+- [x] Startup sequence — auth check, librespot session, socket listener
+- [x] Graceful shutdown on SIGTERM/SIGINT
+- [x] State coordination — playback events propagated to connected clients
 
 #### 1.5 Tests
 
-- [ ] Daemon starts and shuts down cleanly (mock provider, no Spotify)
-- [ ] SIGTERM triggers graceful shutdown
-- [ ] Shutdown event pushed to connected clients
+- [x] Daemon starts and shuts down cleanly (mock provider, no Spotify)
+- [x] SIGTERM triggers graceful shutdown
+- [x] Shutdown event pushed to connected clients
 
 ### 1.6 sp binary (daemon subcommand)
 

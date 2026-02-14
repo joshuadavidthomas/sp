@@ -3208,9 +3208,12 @@ dependencies = [
 name = "sp-daemon"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "sp-core",
+ "sp-protocol",
  "sp-server",
  "sp-spotify",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
