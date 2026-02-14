@@ -6,6 +6,7 @@ use ftui::Event;
 use ftui::Frame;
 use ftui::KeyCode;
 use ftui::Model;
+use ftui::Modifiers;
 use ftui::PackedRgba;
 use ftui::Style;
 use ftui::layout::Constraint;
@@ -163,6 +164,7 @@ impl TuiApp {
         }
 
         match event {
+            Event::Key(k) if k.is_char('c') && k.modifiers.contains(Modifiers::CTRL) => Cmd::quit(),
             Event::Key(k) if k.code == KeyCode::Escape => self.update_action(Msg::GoNowPlaying),
             Event::Key(k) if k.is_char('/') => self.update_action(Msg::OpenSearch),
             Event::Key(k) if k.is_char('q') => self.update_action(Msg::Quit),
@@ -188,6 +190,7 @@ impl TuiApp {
     /// all other keys go to the `TextInput` widget.
     fn dispatch_search_focused(&mut self, event: &Event) -> Cmd<Msg> {
         match event {
+            Event::Key(k) if k.is_char('c') && k.modifiers.contains(Modifiers::CTRL) => Cmd::quit(),
             Event::Key(k) if k.code == KeyCode::Escape => {
                 self.search_focused = false;
                 self.search_input.set_focused(false);
