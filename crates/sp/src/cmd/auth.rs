@@ -13,6 +13,9 @@ pub async fn login(config: &Config) -> Result<()> {
     let provider = select_provider(config)?;
 
     println!("logging in to {}...", provider.name());
+    print!("press Enter to open the login page in your browser...");
+    std::io::Write::flush(&mut std::io::stdout())?;
+    let _ = std::io::stdin().read_line(&mut String::new());
     provider.login().await?;
 
     match provider.username() {
