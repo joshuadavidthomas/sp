@@ -293,9 +293,9 @@ File-based tests (tempfile):
 
 ### 1.7 Verify
 
-- [ ] Daemon starts and listens on socket
-- [ ] Appears as a Spotify Connect device
-- [ ] Plays audio when controlled from phone/desktop Spotify
+- [x] Daemon starts and listens on socket
+- [x] Appears as a Spotify Connect device
+- [x] Plays audio when controlled from phone/desktop Spotify
 
 ## Phase 2: Clients talk to daemon
 
@@ -488,3 +488,7 @@ Polish, configuration, and reliability for daily use.
 - [ ] Layout tweaks
 - [ ] Edge cases — empty library, no internet, expired tokens
 - [ ] Startup time optimization
+
+## Investigate
+
+- [ ] Spotify DJ playlists send a context with no tracks (`context didn't have any tracks`), causing `Invalid state` errors from librespot's `context_resolver`. Playback still works (the individual track loads fine), but the queue/context is unavailable. May need special handling for DJ and other non-standard contexts.
