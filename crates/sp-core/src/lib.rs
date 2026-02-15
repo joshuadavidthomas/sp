@@ -16,6 +16,7 @@ pub use crate::model::PlayState;
 pub use crate::model::PlaybackStatus;
 pub use crate::model::Playlist;
 pub use crate::model::RepeatMode;
+pub use crate::model::SearchResults;
 pub use crate::model::ShuffleState;
 pub use crate::model::Track;
 pub use crate::model::Volume;

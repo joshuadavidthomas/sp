@@ -28,6 +28,7 @@ use sp_core::PlayState;
 use sp_core::PlaybackProvider;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::SearchResults;
 use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::TrackId;
@@ -498,19 +499,67 @@ impl PlaybackProvider for SpotifyProvider {
 impl MusicProvider for SpotifyProvider {
     type Error = SpotifyError;
 
-    async fn search(&self, query: &str) -> Result<Vec<Track>, Self::Error> {
+    async fn search(&self, query: &str) -> Result<SearchResults, Self::Error> {
         let client = self.rspotify_client().await?;
 
         let results = client
-            .search(query, SearchType::Track, None, None, Some(20), None)
+            .search_multiple(
+                query,
+                [
+                    SearchType::Track,
+                    SearchType::Album,
+                    SearchType::Artist,
+                    SearchType::Playlist,
+                ],
+                None,
+                None,
+                Some(20),
+                None,
+            )
             .await
             .map_err(Self::web_api_err)?;
 
-        if let rspotify::model::SearchResult::Tracks(page) = results {
-            Ok(page.items.iter().map(convert::convert_full_track).collect())
-        } else {
-            Ok(Vec::new())
-        }
+        let tracks = results
+            .tracks
+            .map(|page| page.items.iter().map(convert::convert_full_track).collect())
+            .unwrap_or_default();
+
+        let albums = results
+            .albums
+            .map(|page| {
+                page.items
+                    .iter()
+                    .map(convert::convert_simplified_album)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let artists = results
+            .artists
+            .map(|page| {
+                page.items
+                    .iter()
+                    .map(convert::convert_full_artist)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let playlists = results
+            .playlists
+            .map(|page| {
+                page.items
+                    .iter()
+                    .map(convert::convert_simplified_playlist)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        Ok(SearchResults {
+            tracks,
+            albums,
+            artists,
+            playlists,
+        })
     }
 
     async fn queue(&self) -> Result<Vec<Track>, Self::Error> {

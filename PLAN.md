@@ -410,7 +410,7 @@ Browse, search, and navigate the Spotify library from the TUI.
 ### 4.1 Search view
 
 - [x] Text input for search query
-- [ ] Results grouped by type — tracks, albums, artists, playlists
+- [x] Results grouped by type — tracks, albums, artists, playlists
 - [x] Navigate results with j/k
 - [x] Enter to play track (PlayTrack protocol + SpotifyProvider impl)
 - [x] / to focus search from any view
@@ -436,59 +436,65 @@ Browse, search, and navigate the Spotify library from the TUI.
 - [ ] View tracks within a playlist
 - [ ] Play playlist or individual track
 
-### 4.5 TUI polish
-
-Take the TUI from functional prototype to something you'd actually want to look at. Use ftui and ftui-extras to their full potential.
-
-#### Layout and responsiveness
-
-- [ ] Responsive layouts that adapt to terminal size — proportional splits, not fixed row counts
-- [ ] Minimum viable size handling — degrade gracefully in small terminals
-- [ ] Persistent status bar across all views — now-playing info, connection state, mode indicator
-- [ ] View-specific layouts — now-playing gets more vertical space for art/spectrum, search gets wider columns
-
-#### Now Playing
-
-- [ ] Album art via braille/halfblock canvas rendering (ftui-extras Canvas + HalfBlock mode)
-- [ ] Side-by-side layout — art on the left, metadata + controls on the right
-- [ ] Elapsed / remaining time flanking the progress bar (not as label inside it)
-- [ ] Seek indicator — visual cue for current position within the track
-
-#### Search and lists
-
-- [ ] Table layout for search results — aligned columns for track, artist, album, duration
-- [ ] Result type grouping — tracks, albums, artists, playlists in separate sections
-- [ ] Scrollbar indicator for long lists
-- [ ] Truncation with ellipsis for long text in narrow columns
-
-#### Visual system
-
-- [ ] Layered contrast — dim/bright/accent hierarchy with consistent usage
-- [ ] Bold/italic for typographic hierarchy (title vs. artist vs. album)
-- [ ] Loading indicators for in-flight searches, commands, and connection attempts
-- [ ] Smooth spectrum visualizer decay and color transitions
-
-#### Navigation and help
-
-- [ ] Context-sensitive keybinding hints that change per view
-- [ ] Toggleable help overlay (? key) instead of cramming hints into one line
-- [ ] Tab or number keys to cycle/jump between views
-- [ ] g/G for top/bottom of lists, h/l for back/forward
-
-### 4.6 Navigation
+### 4.5 Navigation
 
 - [ ] Tab to cycle views
 - [ ] 1-5 to jump to specific view
 - [ ] h/l for back/forward
 - [ ] g/G for top/bottom of lists
 
-### 4.7 Verify
+### 4.6 Verify
 
 - [ ] Search returns results, can play from results
 - [ ] Queue shows upcoming tracks
 - [ ] Library and playlists are browsable
 - [ ] Navigation between views is smooth
+
+## Phase 4.5: TUI polish
+
+Take the TUI from functional prototype to something you'd actually want to look at. Push ftui and ftui-extras to their full potential.
+
+### 4.5.1 Layout and responsiveness
+
+- [ ] Responsive layouts that adapt to terminal size — proportional splits, not fixed row counts
+- [ ] Minimum viable size handling — degrade gracefully in small terminals
+- [ ] Persistent status bar across all views — now-playing info, connection state, mode indicator
+- [ ] View-specific layouts — now-playing gets more vertical space for art/spectrum, search gets wider columns
+
+### 4.5.2 Now Playing
+
+- [ ] Album art via braille/halfblock canvas rendering (ftui-extras Canvas + HalfBlock mode)
+- [ ] Side-by-side layout — art on the left, metadata + controls on the right
+- [ ] Elapsed / remaining time flanking the progress bar (not as label inside it)
+- [ ] Seek indicator — visual cue for current position within the track
+
+### 4.5.3 Search and lists
+
+- [ ] Table layout for search results — aligned columns for track, artist, album, duration
+- [ ] Result type grouping — tracks, albums, artists, playlists in separate sections
+- [ ] Scrollbar indicator for long lists
+- [ ] Truncation with ellipsis for long text in narrow columns
+
+### 4.5.4 Visual system
+
+- [ ] Layered contrast — dim/bright/accent hierarchy with consistent usage
+- [ ] Bold/italic for typographic hierarchy (title vs. artist vs. album)
+- [ ] Loading indicators for in-flight searches, commands, and connection attempts
+- [ ] Smooth spectrum visualizer decay and color transitions
+
+### 4.5.5 Navigation and help
+
+- [ ] Context-sensitive keybinding hints that change per view
+- [ ] Toggleable help overlay (? key) instead of cramming hints into one line
+- [ ] Tab or number keys to cycle/jump between views
+- [ ] g/G for top/bottom of lists, h/l for back/forward
+
+### 4.5.6 Verify
+
 - [ ] UI is visually polished and responsive across terminal sizes
+- [ ] Album art renders correctly in braille/halfblock
+- [ ] Lists handle hundreds of items smoothly
+- [ ] Help overlay is discoverable and accurate
 
 ## Phase 5: Live with it
 

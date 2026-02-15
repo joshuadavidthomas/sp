@@ -3,6 +3,7 @@ use serde::Serialize;
 use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
+use sp_core::SearchResults;
 use sp_core::Track;
 
 /// Daemon-to-client response payloads.
@@ -13,7 +14,7 @@ pub enum Response {
     Pong,
     State(PlayState),
     Devices(Vec<DeviceInfo>),
-    SearchResults(Vec<Track>),
+    SearchResults(SearchResults),
     Queue(Vec<Track>),
     Error(ResponseError),
 }
@@ -42,6 +43,7 @@ mod tests {
     use sp_core::AlbumId;
     use sp_core::ArtistId;
     use sp_core::PlaybackStatus;
+    use sp_core::PlaylistId;
     use sp_core::RepeatMode;
     use sp_core::ShuffleState;
     use sp_core::TrackId;
@@ -117,7 +119,25 @@ mod tests {
 
     #[test]
     fn search_results_serde_roundtrip() {
-        let resp = Response::SearchResults(vec![sample_track()]);
+        let resp = Response::SearchResults(SearchResults {
+            tracks: vec![sample_track()],
+            albums: vec![sp_core::Album {
+                id: AlbumId::new("al1".to_string()),
+                name: "Album".to_string(),
+                artists: vec![],
+                images: vec![],
+            }],
+            artists: vec![sp_core::Artist {
+                id: ArtistId::new("a1".to_string()),
+                name: "Artist".to_string(),
+            }],
+            playlists: vec![sp_core::Playlist {
+                id: PlaylistId::new("pl1".to_string()),
+                name: "Playlist".to_string(),
+                owner: "owner".to_string(),
+                tracks: vec![],
+            }],
+        });
         let json = serde_json::to_string(&resp).unwrap();
         let parsed: Response = serde_json::from_str(&json).unwrap();
         assert_eq!(resp, parsed);

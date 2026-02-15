@@ -32,8 +32,9 @@ use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::SearchResults;
 use sp_core::ShuffleState;
-use sp_core::Track;
+use sp_core::TrackId;
 use sp_core::Volume;
 use sp_protocol::Request;
 use tokio::runtime::Handle;
@@ -52,6 +53,31 @@ pub enum ActiveView {
     Search,
     /// Device picker — switch playback target.
     Devices,
+}
+
+/// An entry in the flattened search result list.
+///
+/// Search results are displayed as a single scrollable list with section
+/// headers separating tracks, albums, artists, and playlists. Each entry
+/// is either a header (not selectable) or a result item.
+#[derive(Debug, Clone)]
+enum SearchEntry {
+    /// Section header (e.g., "Tracks", "Albums").
+    Header(String),
+    /// A track result. Stores the track ID for playback.
+    Track { display: String, track_id: TrackId },
+    /// An album result.
+    Album { display: String },
+    /// An artist result.
+    Artist { display: String },
+    /// A playlist result.
+    Playlist { display: String },
+}
+
+impl SearchEntry {
+    fn is_header(&self) -> bool {
+        matches!(self, Self::Header(_))
+    }
 }
 
 /// Volume adjustment step per key press.
@@ -74,7 +100,9 @@ pub struct TuiApp {
     /// Whether the search input is focused (accepting keystrokes).
     search_focused: bool,
     /// Search results from the last query.
-    search_results: Vec<Track>,
+    search_results: SearchResults,
+    /// Flattened search entries for display (headers + items).
+    search_entries: Vec<SearchEntry>,
     /// List selection state for search results.
     search_list_state: ListState,
     /// Available playback devices.
@@ -104,7 +132,8 @@ impl TuiApp {
             bridge: DaemonBridge::new(socket_path, handle),
             search_input: TextInput::new(),
             search_focused: false,
-            search_results: Vec::new(),
+            search_results: SearchResults::default(),
+            search_entries: Vec::new(),
             search_list_state: ListState::default(),
             devices: Vec::new(),
             device_list_state: ListState::default(),
@@ -163,12 +192,76 @@ impl TuiApp {
         })
     }
 
+    /// Build the flattened entry list from grouped search results.
+    fn rebuild_search_entries(&mut self) {
+        self.search_entries.clear();
+
+        if !self.search_results.tracks.is_empty() {
+            self.search_entries.push(SearchEntry::Header(format!(
+                "Tracks ({})",
+                self.search_results.tracks.len()
+            )));
+            for track in &self.search_results.tracks {
+                let artists = format_artists(&track.artists);
+                let dur = format_duration(track.duration);
+                self.search_entries.push(SearchEntry::Track {
+                    display: format!("{} — {} ({})", track.name, artists, dur),
+                    track_id: track.id.clone(),
+                });
+            }
+        }
+
+        if !self.search_results.albums.is_empty() {
+            self.search_entries.push(SearchEntry::Header(format!(
+                "Albums ({})",
+                self.search_results.albums.len()
+            )));
+            for album in &self.search_results.albums {
+                let display = if album.artists.is_empty() {
+                    album.name.clone()
+                } else {
+                    format!("{} — {}", album.name, format_artists(&album.artists))
+                };
+                self.search_entries.push(SearchEntry::Album { display });
+            }
+        }
+
+        if !self.search_results.artists.is_empty() {
+            self.search_entries.push(SearchEntry::Header(format!(
+                "Artists ({})",
+                self.search_results.artists.len()
+            )));
+            for artist in &self.search_results.artists {
+                self.search_entries.push(SearchEntry::Artist {
+                    display: artist.name.clone(),
+                });
+            }
+        }
+
+        if !self.search_results.playlists.is_empty() {
+            self.search_entries.push(SearchEntry::Header(format!(
+                "Playlists ({})",
+                self.search_results.playlists.len()
+            )));
+            for playlist in &self.search_results.playlists {
+                self.search_entries.push(SearchEntry::Playlist {
+                    display: format!("{} — {}", playlist.name, playlist.owner),
+                });
+            }
+        }
+    }
+
+    /// Find the first selectable (non-header) entry index.
+    fn first_selectable_entry(&self) -> Option<usize> {
+        self.search_entries.iter().position(|e| !e.is_header())
+    }
+
     /// Play the currently selected search result.
     fn play_selected(&mut self) -> Cmd<Msg> {
         if let Some(idx) = self.search_list_state.selected()
-            && let Some(track) = self.search_results.get(idx)
+            && let Some(SearchEntry::Track { track_id, .. }) = self.search_entries.get(idx)
         {
-            return self.bridge.cmd_play_track(track.id.clone());
+            return self.bridge.cmd_play_track(track_id.clone());
         }
         Cmd::none()
     }
@@ -352,13 +445,10 @@ impl TuiApp {
                     Cmd::none()
                 }
             }
-            Msg::SearchResults(tracks) => {
-                self.search_results = tracks;
-                if self.search_results.is_empty() {
-                    self.search_list_state.select(None);
-                } else {
-                    self.search_list_state.select(Some(0));
-                }
+            Msg::SearchResults(results) => {
+                self.search_results = results;
+                self.rebuild_search_entries();
+                self.search_list_state.select(self.first_selectable_entry());
                 Cmd::none()
             }
             Msg::GotDevices(devices) => {
@@ -390,8 +480,26 @@ impl TuiApp {
     }
 
     fn move_search_selection(&mut self, direction: i32) {
-        let len = self.search_results.len();
-        move_list_selection(&mut self.search_list_state, len, direction);
+        let len = self.search_entries.len();
+        if len == 0 {
+            return;
+        }
+        let cur = self.search_list_state.selected().unwrap_or(0);
+        // Move in the given direction, skipping header entries.
+        let mut next = cur;
+        for _ in 0..len {
+            next = if direction > 0 {
+                if next + 1 >= len { 0 } else { next + 1 }
+            } else if next == 0 {
+                len - 1
+            } else {
+                next - 1
+            };
+            if !self.search_entries[next].is_header() {
+                break;
+            }
+        }
+        self.search_list_state.select(Some(next));
     }
 
     fn move_device_selection(&mut self, direction: i32) {
@@ -643,11 +751,11 @@ impl TuiApp {
         input = input
             .with_style(Style::new().fg(theme::WHITE))
             .with_cursor_style(Style::new().fg(theme::GREEN))
-            .with_placeholder("Search tracks…")
+            .with_placeholder("Search…")
             .with_placeholder_style(theme::muted());
         input.render(chunks[0], frame);
 
-        if self.search_results.is_empty() {
+        if self.search_entries.is_empty() {
             let msg = if self.search_input.value().is_empty() {
                 "Type to search"
             } else {
@@ -658,12 +766,16 @@ impl TuiApp {
                 .render(chunks[2], frame);
         } else {
             let items: Vec<ListItem> = self
-                .search_results
+                .search_entries
                 .iter()
-                .map(|track| {
-                    let artists = format_artists(&track.artists);
-                    let dur = format_duration(track.duration);
-                    ListItem::new(format!("{} — {} ({})", track.name, artists, dur))
+                .map(|entry| match entry {
+                    SearchEntry::Header(label) => {
+                        ListItem::new(Line::from(Span::styled(label, theme::search_header())))
+                    }
+                    SearchEntry::Track { display, .. }
+                    | SearchEntry::Album { display }
+                    | SearchEntry::Artist { display }
+                    | SearchEntry::Playlist { display } => ListItem::new(format!("  {display}")),
                 })
                 .collect();
 
@@ -933,6 +1045,9 @@ mod tests {
     use sp_core::AlbumId;
     use sp_core::Artist;
     use sp_core::ArtistId;
+    use sp_core::Playlist;
+    use sp_core::PlaylistId;
+    use sp_core::Track;
     use sp_core::TrackId;
 
     use super::*;
@@ -1136,34 +1251,93 @@ mod tests {
         assert!(app.search_focused);
     }
 
+    fn sample_search_results() -> SearchResults {
+        SearchResults {
+            tracks: vec![sample_track()],
+            albums: vec![Album {
+                id: AlbumId::new("al2".to_string()),
+                name: "Result Album".to_string(),
+                artists: vec![Artist {
+                    id: ArtistId::new("a2".to_string()),
+                    name: "Album Artist".to_string(),
+                }],
+                images: vec![],
+            }],
+            artists: vec![Artist {
+                id: ArtistId::new("a3".to_string()),
+                name: "Result Artist".to_string(),
+            }],
+            playlists: vec![Playlist {
+                id: PlaylistId::new("pl1".to_string()),
+                name: "Result Playlist".to_string(),
+                owner: "owner".to_string(),
+                tracks: vec![],
+            }],
+        }
+    }
+
     #[test]
-    fn search_results_populates_list() {
+    fn search_results_populates_grouped_list() {
         let mut app = test_app();
         app.view = ActiveView::Search;
-        let tracks = vec![sample_track()];
-        app.update(Msg::SearchResults(tracks.clone()));
-        assert_eq!(app.search_results.len(), 1);
-        assert_eq!(app.search_list_state.selected(), Some(0));
+        app.update(Msg::SearchResults(sample_search_results()));
+        assert_eq!(app.search_results.tracks.len(), 1);
+        assert_eq!(app.search_results.albums.len(), 1);
+        assert_eq!(app.search_results.artists.len(), 1);
+        assert_eq!(app.search_results.playlists.len(), 1);
+        // Entries: 4 headers + 4 items = 8
+        assert_eq!(app.search_entries.len(), 8);
+        // First selectable should be the first track (index 1, after the header)
+        assert_eq!(app.search_list_state.selected(), Some(1));
+    }
+
+    #[test]
+    fn search_selection_skips_headers() {
+        let mut app = test_app();
+        app.view = ActiveView::Search;
+        app.update(Msg::SearchResults(sample_search_results()));
+        // Start at index 1 (first track)
+        assert_eq!(app.search_list_state.selected(), Some(1));
+        // Move down — should skip the "Albums" header (index 2) and land on index 3
+        app.update(Msg::SelectNext);
+        assert_eq!(app.search_list_state.selected(), Some(3));
     }
 
     #[test]
     fn select_next_wraps_around() {
         let mut app = test_app();
         app.view = ActiveView::Search;
-        app.search_results = vec![sample_track(), sample_track()];
-        app.search_list_state.select(Some(1));
+        let results = SearchResults {
+            tracks: vec![sample_track(), sample_track()],
+            albums: vec![],
+            artists: vec![],
+            playlists: vec![],
+        };
+        app.update(Msg::SearchResults(results));
+        // Entries: 1 header + 2 tracks = 3
+        // Select last track (index 2)
+        app.search_list_state.select(Some(2));
         app.update(Msg::SelectNext);
-        assert_eq!(app.search_list_state.selected(), Some(0));
+        // Should wrap to first track (index 1, skipping header at 0)
+        assert_eq!(app.search_list_state.selected(), Some(1));
     }
 
     #[test]
     fn select_prev_wraps_around() {
         let mut app = test_app();
         app.view = ActiveView::Search;
-        app.search_results = vec![sample_track(), sample_track()];
-        app.search_list_state.select(Some(0));
+        let results = SearchResults {
+            tracks: vec![sample_track(), sample_track()],
+            albums: vec![],
+            artists: vec![],
+            playlists: vec![],
+        };
+        app.update(Msg::SearchResults(results));
+        // Select first track (index 1)
+        app.search_list_state.select(Some(1));
         app.update(Msg::SelectPrev);
-        assert_eq!(app.search_list_state.selected(), Some(1));
+        // Should wrap to last track (index 2, skipping header at 0)
+        assert_eq!(app.search_list_state.selected(), Some(2));
     }
 
     #[test]

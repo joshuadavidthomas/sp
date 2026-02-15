@@ -4,11 +4,13 @@ use std::time::Duration;
 
 use rspotify::model::CurrentPlaybackContext;
 use rspotify::model::Device;
+use rspotify::model::FullArtist;
 use rspotify::model::FullTrack;
 use rspotify::model::PlayableItem;
 use rspotify::model::RepeatState;
 use rspotify::model::SimplifiedAlbum;
 use rspotify::model::SimplifiedArtist;
+use rspotify::model::SimplifiedPlaylist;
 use sp_core::ActiveState;
 use sp_core::Album;
 use sp_core::AlbumId;
@@ -19,6 +21,8 @@ use sp_core::DeviceInfo;
 use sp_core::DeviceType;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
+use sp_core::Playlist;
+use sp_core::PlaylistId;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 use sp_core::Track;
@@ -56,7 +60,7 @@ fn convert_simplified_artist(artist: &SimplifiedArtist) -> Artist {
     }
 }
 
-fn convert_simplified_album(album: &SimplifiedAlbum) -> Album {
+pub(crate) fn convert_simplified_album(album: &SimplifiedAlbum) -> Album {
     let id = album.id.as_ref().map_or_else(
         || AlbumId::new(String::new()),
         |id| AlbumId::new(id.to_string()),
@@ -71,6 +75,22 @@ fn convert_simplified_album(album: &SimplifiedAlbum) -> Album {
             .map(convert_simplified_artist)
             .collect(),
         images: album.images.iter().map(|img| img.url.clone()).collect(),
+    }
+}
+
+pub(crate) fn convert_full_artist(artist: &FullArtist) -> Artist {
+    Artist {
+        id: ArtistId::new(artist.id.to_string()),
+        name: artist.name.clone(),
+    }
+}
+
+pub(crate) fn convert_simplified_playlist(playlist: &SimplifiedPlaylist) -> Playlist {
+    Playlist {
+        id: PlaylistId::new(playlist.id.to_string()),
+        name: playlist.name.clone(),
+        owner: playlist.owner.display_name.clone().unwrap_or_default(),
+        tracks: vec![],
     }
 }
 

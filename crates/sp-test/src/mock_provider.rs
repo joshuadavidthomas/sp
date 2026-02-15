@@ -8,6 +8,7 @@ use sp_core::PlayState;
 use sp_core::PlaybackProvider;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::SearchResults;
 use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::TrackId;
@@ -146,9 +147,14 @@ impl PlaybackProvider for MockProvider {
 impl MusicProvider for MockProvider {
     type Error = MockError;
 
-    async fn search(&self, _query: &str) -> Result<Vec<Track>, Self::Error> {
+    async fn search(&self, _query: &str) -> Result<SearchResults, Self::Error> {
         self.check_fail()?;
-        Ok(self.tracks.lock().unwrap().clone())
+        Ok(SearchResults {
+            tracks: self.tracks.lock().unwrap().clone(),
+            albums: vec![],
+            artists: vec![],
+            playlists: vec![],
+        })
     }
 
     async fn queue(&self) -> Result<Vec<Track>, Self::Error> {

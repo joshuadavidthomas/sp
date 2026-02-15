@@ -5,6 +5,7 @@ use crate::DeviceId;
 use crate::DeviceInfo;
 use crate::PlayState;
 use crate::RepeatMode;
+use crate::SearchResults;
 use crate::ShuffleState;
 use crate::Track;
 use crate::TrackId;
@@ -60,7 +61,10 @@ pub trait PlaybackProvider: Send + Sync {
 pub trait MusicProvider: Send + Sync {
     type Error: std::error::Error + Send + Sync + 'static;
 
-    fn search(&self, query: &str) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send;
+    fn search(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<SearchResults, Self::Error>> + Send;
     fn queue(&self) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send;
 }
 
@@ -134,7 +138,10 @@ impl<P: PlaybackProvider> PlaybackProvider for Arc<P> {
 impl<P: MusicProvider> MusicProvider for Arc<P> {
     type Error = P::Error;
 
-    fn search(&self, query: &str) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send {
+    fn search(
+        &self,
+        query: &str,
+    ) -> impl Future<Output = Result<SearchResults, Self::Error>> + Send {
         (**self).search(query)
     }
 

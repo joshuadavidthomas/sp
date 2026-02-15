@@ -12,7 +12,10 @@ use sp_core::DeviceInfo;
 use sp_core::DeviceType;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
+use sp_core::Playlist;
+use sp_core::PlaylistId;
 use sp_core::RepeatMode;
+use sp_core::SearchResults;
 use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::TrackId;
@@ -120,9 +123,31 @@ fn search_flow_roundtrip() {
             query: "bohemian rhapsody".to_string(),
         },
     };
+    let results = SearchResults {
+        tracks: vec![sample_track()],
+        albums: vec![Album {
+            id: AlbumId::new("album-2".to_string()),
+            name: "A Night at the Opera".to_string(),
+            artists: vec![Artist {
+                id: ArtistId::new("artist-1".to_string()),
+                name: "Queen".to_string(),
+            }],
+            images: vec![],
+        }],
+        artists: vec![Artist {
+            id: ArtistId::new("artist-1".to_string()),
+            name: "Queen".to_string(),
+        }],
+        playlists: vec![Playlist {
+            id: PlaylistId::new("pl-1".to_string()),
+            name: "Classic Rock".to_string(),
+            owner: "spotify".to_string(),
+            tracks: vec![],
+        }],
+    };
     let resp = Message::Response {
         id: 10,
-        response: Response::SearchResults(vec![sample_track()]),
+        response: Response::SearchResults(results),
     };
 
     let req_parsed = Message::from_line(&req.to_line().unwrap()).unwrap();

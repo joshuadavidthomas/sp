@@ -85,7 +85,7 @@ where
         },
 
         Request::Search { query } => match provider.search(query).await {
-            Ok(tracks) => Response::SearchResults(tracks),
+            Ok(results) => Response::SearchResults(results),
             Err(e) => internal_error(e),
         },
 
@@ -295,7 +295,15 @@ mod tests {
             &provider,
         )
         .await;
-        assert_eq!(resp, Response::SearchResults(vec![]));
+        assert_eq!(
+            resp,
+            Response::SearchResults(sp_core::SearchResults {
+                tracks: vec![],
+                albums: vec![],
+                artists: vec![],
+                playlists: vec![],
+            })
+        );
     }
 
     #[tokio::test]

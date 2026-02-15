@@ -1,6 +1,6 @@
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
-use sp_core::Track;
+use sp_core::SearchResults;
 
 /// All messages that drive TUI state transitions.
 ///
@@ -45,7 +45,7 @@ pub enum Msg {
 
     // Search
     /// Search results received from daemon.
-    SearchResults(Vec<Track>),
+    SearchResults(SearchResults),
     /// Move selection down in a list.
     SelectNext,
     /// Move selection up in a list.

@@ -81,11 +81,11 @@ impl DaemonBridge {
         self.cmd_fire_and_forget(Request::SetVolume { volume })
     }
 
-    /// Create a command that searches for tracks.
+    /// Create a command that searches for tracks, albums, artists, and playlists.
     pub fn cmd_search(&self, query: String) -> Cmd<Msg> {
         let bridge = self.clone();
         Cmd::task(move || match bridge.request(Request::Search { query }) {
-            Ok(Response::SearchResults(tracks)) => Msg::SearchResults(tracks),
+            Ok(Response::SearchResults(results)) => Msg::SearchResults(results),
             Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
             Err(e) => Msg::CommandFailed(e.to_string()),
         })

@@ -74,6 +74,10 @@ pub fn active_badge() -> Style {
     Style::new().fg(GREEN).attrs(StyleFlags::BOLD)
 }
 
+pub fn search_header() -> Style {
+    Style::new().fg(GREEN).attrs(StyleFlags::BOLD)
+}
+
 pub fn progress_filled() -> Style {
     Style::new().fg(GREEN).bg(DIM)
 }

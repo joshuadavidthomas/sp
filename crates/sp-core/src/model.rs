@@ -41,6 +41,15 @@ pub struct Playlist {
     pub tracks: Vec<Track>,
 }
 
+/// Aggregated search results grouped by type.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchResults {
+    pub tracks: Vec<Track>,
+    pub albums: Vec<Album>,
+    pub artists: Vec<Artist>,
+    pub playlists: Vec<Playlist>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayState {
     pub track: Option<Track>,
@@ -368,5 +377,36 @@ mod tests {
     fn volume_ordering() {
         assert!(Volume::new(50) > Volume::new(25));
         assert!(Volume::new(0) < Volume::new(1));
+    }
+
+    #[test]
+    fn search_results_serde_roundtrip() {
+        let results = SearchResults {
+            tracks: vec![sample_track()],
+            albums: vec![sample_album()],
+            artists: vec![sample_artist()],
+            playlists: vec![Playlist {
+                id: PlaylistId::new("pl-1".to_string()),
+                name: "My Playlist".to_string(),
+                owner: "user".to_string(),
+                tracks: vec![],
+            }],
+        };
+        let json = serde_json::to_string(&results).unwrap();
+        let parsed: SearchResults = serde_json::from_str(&json).unwrap();
+        assert_eq!(results, parsed);
+    }
+
+    #[test]
+    fn search_results_empty_serde_roundtrip() {
+        let results = SearchResults {
+            tracks: vec![],
+            albums: vec![],
+            artists: vec![],
+            playlists: vec![],
+        };
+        let json = serde_json::to_string(&results).unwrap();
+        let parsed: SearchResults = serde_json::from_str(&json).unwrap();
+        assert_eq!(results, parsed);
     }
 }

@@ -11,6 +11,7 @@ use sp_core::DeviceType;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
+use sp_core::SearchResults;
 use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::Volume;
@@ -119,7 +120,7 @@ pub async fn status() -> Result<()> {
     Ok(())
 }
 
-/// Search for tracks and print results.
+/// Search for tracks, albums, artists, and playlists, then print results.
 pub async fn search(query: &str) -> Result<()> {
     let client = connect().await?;
     let response = send(
@@ -130,7 +131,7 @@ pub async fn search(query: &str) -> Result<()> {
     )
     .await?;
     match response {
-        Response::SearchResults(tracks) => print_search_results(query, &tracks),
+        Response::SearchResults(results) => print_search_results(query, &results),
         other => bail!("unexpected response: {other:?}"),
     }
     Ok(())
@@ -237,19 +238,71 @@ fn print_status(state: &PlayState) {
     }
 }
 
-fn print_search_results(query: &str, tracks: &[Track]) {
-    if tracks.is_empty() {
+fn print_search_results(query: &str, results: &SearchResults) {
+    let total = results.tracks.len()
+        + results.albums.len()
+        + results.artists.len()
+        + results.playlists.len();
+    if total == 0 {
         println!("No results for \"{query}\"");
         return;
     }
-    for (i, track) in tracks.iter().enumerate() {
-        println!(
-            "  {}. {} — {} ({})",
-            i + 1,
-            track.name,
-            format_artists(&track.artists),
-            format_duration(track.duration),
-        );
+
+    let mut printed = false;
+
+    if !results.tracks.is_empty() {
+        println!("Tracks:");
+        for (i, track) in results.tracks.iter().enumerate() {
+            println!(
+                "  {}. {} — {} ({})",
+                i + 1,
+                track.name,
+                format_artists(&track.artists),
+                format_duration(track.duration),
+            );
+        }
+        printed = true;
+    }
+
+    if !results.albums.is_empty() {
+        if printed {
+            println!();
+        }
+        println!("Albums:");
+        for (i, album) in results.albums.iter().enumerate() {
+            if album.artists.is_empty() {
+                println!("  {}. {}", i + 1, album.name);
+            } else {
+                println!(
+                    "  {}. {} — {}",
+                    i + 1,
+                    album.name,
+                    format_artists(&album.artists)
+                );
+            }
+        }
+        printed = true;
+    }
+
+    if !results.artists.is_empty() {
+        if printed {
+            println!();
+        }
+        println!("Artists:");
+        for (i, artist) in results.artists.iter().enumerate() {
+            println!("  {}. {}", i + 1, artist.name);
+        }
+        printed = true;
+    }
+
+    if !results.playlists.is_empty() {
+        if printed {
+            println!();
+        }
+        println!("Playlists:");
+        for (i, playlist) in results.playlists.iter().enumerate() {
+            println!("  {}. {} — {}", i + 1, playlist.name, playlist.owner);
+        }
     }
 }
 
