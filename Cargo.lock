@@ -824,7 +824,11 @@ version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4fc5fa8ecd7e4cd4255688fff8cc3b6cbbd6f1f3b2c7d4faa913082fca170625"
 dependencies = [
+ "ftui-core",
+ "ftui-render",
  "ftui-runtime",
+ "ftui-style",
+ "ftui-widgets",
 ]
 
 [[package]]
@@ -3289,6 +3293,7 @@ name = "sp-tui"
 version = "0.0.0"
 dependencies = [
  "ftui",
+ "ftui-extras",
  "sp-client",
  "sp-core",
  "sp-protocol",

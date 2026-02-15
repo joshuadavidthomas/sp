@@ -66,6 +66,9 @@ pub enum Msg {
     RawEvent(ftui::Event),
 
     // Internal
+    /// A debounced search timer fired. Only acted on if the generation
+    /// still matches the current `search_generation`.
+    DebouncedSearch { generation: u64, query: String },
     /// Periodic tick for progress bar animation.
     Tick,
     /// Terminal resized.

@@ -8,13 +8,9 @@
 //! # Entry point
 //!
 //! ```ignore
-//! use sp_tui::run;
+//! use sp_tui::run_fullscreen;
 //!
-//! // Inline mode (default) — preserves scrollback
-//! run(ScreenMode::Inline { ui_height: 10 }, socket_path)?;
-//!
-//! // Fullscreen mode — alternate screen buffer
-//! run(ScreenMode::Alt, socket_path)?;
+//! run_fullscreen(socket_path)?;
 //! ```
 
 mod app;
@@ -22,6 +18,7 @@ mod bridge;
 mod error;
 mod msg;
 mod subscription;
+mod theme;
 
 use std::path::PathBuf;
 

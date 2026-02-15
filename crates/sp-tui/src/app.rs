@@ -7,19 +7,27 @@ use ftui::Frame;
 use ftui::KeyCode;
 use ftui::Model;
 use ftui::Modifiers;
-use ftui::PackedRgba;
 use ftui::Style;
 use ftui::layout::Constraint;
 use ftui::layout::Flex;
 use ftui::layout::Rect;
 use ftui::runtime::subscription::Subscription;
+use ftui::text::Line;
+use ftui::text::Span;
 use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
+use ftui::widgets::block::Block;
+use ftui::widgets::borders::BorderType;
+use ftui::widgets::borders::Borders;
 use ftui::widgets::input::TextInput;
 use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
+use ftui::widgets::progress::ProgressBar;
+use ftui_extras::canvas::Canvas;
+use ftui_extras::canvas::Mode;
+use ftui_extras::canvas::Painter;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
@@ -33,6 +41,7 @@ use tokio::runtime::Handle;
 use crate::bridge::DaemonBridge;
 use crate::msg::Msg;
 use crate::subscription::DaemonEventSub;
+use crate::theme;
 
 /// Which top-level view the TUI is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +56,8 @@ pub enum ActiveView {
 
 /// Volume adjustment step per key press.
 const VOLUME_STEP: u8 = 5;
+/// Delay before auto-search fires after the last keystroke.
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
 
 /// Application state for the TUI.
 pub struct TuiApp {
@@ -56,9 +67,6 @@ pub struct TuiApp {
     view: ActiveView,
     /// Last error message to display (cleared on next successful command).
     error: Option<String>,
-    /// Terminal dimensions.
-    term_width: u16,
-    term_height: u16,
     /// Bridge for daemon communication.
     bridge: DaemonBridge,
     /// Search text input.
@@ -73,6 +81,16 @@ pub struct TuiApp {
     devices: Vec<DeviceInfo>,
     /// List selection state for device picker.
     device_list_state: ListState,
+    /// Tick counter for animation.
+    tick: u64,
+    /// Simulated spectrum data (32 frequency bands).
+    spectrum: Vec<f64>,
+    /// Monotonic counter incremented each time the search input changes.
+    /// A debounced search fires only if its generation still matches.
+    search_generation: u64,
+    /// The query string that was last actually submitted to the daemon,
+    /// so we don't re-search the same text.
+    last_searched_query: String,
 }
 
 impl TuiApp {
@@ -83,15 +101,17 @@ impl TuiApp {
             playback: None,
             view: ActiveView::NowPlaying,
             error: None,
-            term_width: 80,
-            term_height: 24,
             bridge: DaemonBridge::new(socket_path, handle),
-            search_input: TextInput::new().with_placeholder("Search…"),
+            search_input: TextInput::new(),
             search_focused: false,
             search_results: Vec::new(),
             search_list_state: ListState::default(),
             devices: Vec::new(),
             device_list_state: ListState::default(),
+            tick: 0,
+            spectrum: vec![0.0; 32],
+            search_generation: 0,
+            last_searched_query: String::new(),
         }
     }
 
@@ -116,14 +136,31 @@ impl TuiApp {
         Volume::new(current.get().saturating_sub(VOLUME_STEP))
     }
 
-    /// Submit the current search query.
+    /// Submit the current search query immediately (Enter key).
     fn submit_search(&mut self) -> Cmd<Msg> {
         let query = self.search_input.value().trim().to_string();
         if query.is_empty() {
             return Cmd::none();
         }
         self.search_focused = false;
+        self.search_input.set_focused(false);
+        self.last_searched_query.clone_from(&query);
         self.bridge.cmd_search(query)
+    }
+
+    /// Start a debounce timer for auto-search. Each keystroke bumps the
+    /// generation; only the latest timer will match and fire.
+    fn schedule_debounced_search(&mut self) -> Cmd<Msg> {
+        self.search_generation += 1;
+        let generation = self.search_generation;
+        let query = self.search_input.value().trim().to_string();
+        if query.is_empty() || query == self.last_searched_query {
+            return Cmd::none();
+        }
+        Cmd::task(move || {
+            std::thread::sleep(SEARCH_DEBOUNCE);
+            Msg::DebouncedSearch { generation, query }
+        })
     }
 
     /// Play the currently selected search result.
@@ -152,6 +189,9 @@ impl Model for TuiApp {
     }
 
     fn view(&self, frame: &mut Frame) {
+        let show_cursor = self.view == ActiveView::Search && self.search_focused;
+        frame.set_cursor_visible(show_cursor);
+
         let area = Rect::new(0, 0, frame.width(), frame.height());
 
         match self.view {
@@ -215,8 +255,14 @@ impl TuiApp {
             }
             Event::Key(k) if k.code == KeyCode::Enter => self.submit_search(),
             _ => {
+                let before = self.search_input.value().to_string();
                 self.search_input.handle_event(event);
-                Cmd::none()
+                let after = self.search_input.value().to_string();
+                if before == after {
+                    Cmd::none()
+                } else {
+                    self.schedule_debounced_search()
+                }
             }
         }
     }
@@ -298,10 +344,16 @@ impl TuiApp {
                 self.error = Some(reason);
                 Cmd::none()
             }
+            Msg::DebouncedSearch { generation, query } => {
+                if generation == self.search_generation && query != self.last_searched_query {
+                    self.last_searched_query.clone_from(&query);
+                    self.bridge.cmd_search(query)
+                } else {
+                    Cmd::none()
+                }
+            }
             Msg::SearchResults(tracks) => {
                 self.search_results = tracks;
-                self.search_focused = false;
-                self.search_input.set_focused(false);
                 if self.search_results.is_empty() {
                     self.search_list_state.select(None);
                 } else {
@@ -319,45 +371,32 @@ impl TuiApp {
                 Cmd::none()
             }
             Msg::Tick => {
+                self.tick += 1;
                 if let Some(ref mut state) = self.playback
                     && state.status.is_playing()
                 {
                     state.progress += Duration::from_secs(1);
+                    self.update_spectrum();
+                } else {
+                    // Decay spectrum when paused
+                    for v in &mut self.spectrum {
+                        *v *= 0.85;
+                    }
                 }
-                Cmd::none()
-            }
-            Msg::Resized { width, height } => {
-                self.term_width = width;
-                self.term_height = height;
                 Cmd::none()
             }
             _ => Cmd::none(),
         }
     }
 
-    fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
-        if len == 0 {
-            return;
-        }
-        let cur = state.selected().unwrap_or(0);
-        let next = if direction > 0 {
-            if cur + 1 >= len { 0 } else { cur + 1 }
-        } else if cur == 0 {
-            len - 1
-        } else {
-            cur - 1
-        };
-        state.select(Some(next));
-    }
-
     fn move_search_selection(&mut self, direction: i32) {
         let len = self.search_results.len();
-        Self::move_list_selection(&mut self.search_list_state, len, direction);
+        move_list_selection(&mut self.search_list_state, len, direction);
     }
 
     fn move_device_selection(&mut self, direction: i32) {
         let len = self.devices.len();
-        Self::move_list_selection(&mut self.device_list_state, len, direction);
+        move_list_selection(&mut self.device_list_state, len, direction);
     }
 
     fn transfer_to_selected(&mut self) -> Cmd<Msg> {
@@ -417,234 +456,458 @@ impl TuiApp {
         self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
     }
 
+    /// Advance the simulated spectrum visualizer.
+    fn update_spectrum(&mut self) {
+        // Wrap tick to stay within f64 mantissa precision (u32 range).
+        let phase = (self.tick % 100_000) as u32;
+        let t = f64::from(phase) * 0.15;
+        let len = u32::try_from(self.spectrum.len()).unwrap_or(u32::MAX);
+        for (i, v) in self.spectrum.iter_mut().enumerate() {
+            let idx = u32::try_from(i).unwrap_or(u32::MAX);
+            let freq = f64::from(idx) / f64::from(len);
+            let wave1 = (t + freq * 6.0).sin() * 0.4 + 0.4;
+            let wave2 = (t * 1.3 + freq * 10.0).cos() * 0.3 + 0.3;
+            let wave3 = (t * 0.7 + freq * 3.0).sin() * 0.2;
+            let target = (wave1 + wave2 + wave3).clamp(0.0, 1.0);
+            // Smooth toward target with fast attack, slow decay
+            if target > *v {
+                *v += (target - *v) * 0.6;
+            } else {
+                *v += (target - *v) * 0.15;
+            }
+        }
+    }
+
     fn view_now_playing(&self, area: Rect, frame: &mut Frame) {
+        let outer = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Now Playing ")
+            .style(theme::border());
+        let inner = outer.inner(area);
+        outer.render(area, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
         match self.playback {
             None => {
-                let text = self.error.as_deref().unwrap_or("connecting…");
-                Paragraph::new(text).render(area, frame);
+                if let Some(ref err) = self.error {
+                    Paragraph::new(format!("⚠ {err}"))
+                        .style(theme::error())
+                        .render(inner, frame);
+                } else {
+                    Paragraph::new("Connecting…")
+                        .style(theme::muted())
+                        .render(inner, frame);
+                }
             }
             Some(ref state) => {
+                let has_spectrum = state.status.is_playing() && inner.height > 10;
                 let chunks = Flex::vertical()
-                    .constraints([
-                        Constraint::Fixed(1), // track + artist
-                        Constraint::Fixed(1), // progress
-                        Constraint::Fixed(1), // status indicators
-                        Constraint::Min(0),   // spacer
-                        Constraint::Fixed(1), // help line
-                    ])
-                    .split(area);
+                    .constraints(if has_spectrum {
+                        vec![
+                            Constraint::Fixed(3), // track info
+                            Constraint::Fixed(1), // spacer
+                            Constraint::Fixed(1), // progress bar
+                            Constraint::Fixed(1), // time + status
+                            Constraint::Fixed(1), // spacer
+                            Constraint::Min(4),   // spectrum
+                            Constraint::Fixed(1), // help
+                        ]
+                    } else {
+                        vec![
+                            Constraint::Fixed(3), // track info
+                            Constraint::Fixed(1), // spacer
+                            Constraint::Fixed(1), // progress bar
+                            Constraint::Fixed(1), // time + status
+                            Constraint::Min(0),   // spacer
+                            Constraint::Fixed(0), // no spectrum
+                            Constraint::Fixed(1), // help
+                        ]
+                    })
+                    .split(inner);
 
-                // Track info
-                let track_line = match state.track {
-                    Some(ref track) => {
-                        let artists = if track.artists.is_empty() {
-                            "Unknown Artist".to_string()
-                        } else {
-                            track
-                                .artists
-                                .iter()
-                                .map(|a| a.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        };
-                        format!("{} — {}", track.name, artists)
+                render_track_info(state, chunks[0], frame);
+
+                // Progress bar
+                let ratio = state.track.as_ref().map_or(0.0, |t| {
+                    if t.duration.as_secs() == 0 {
+                        0.0
+                    } else {
+                        state.progress.as_secs_f64() / t.duration.as_secs_f64()
                     }
-                    None => "No track".to_string(),
-                };
-                Paragraph::new(track_line).render(chunks[0], frame);
-
-                // Progress
+                });
                 let elapsed = format_duration(state.progress);
                 let total = state
                     .track
                     .as_ref()
                     .map_or_else(|| "--:--".to_string(), |t| format_duration(t.duration));
-                let progress_line = format!("{elapsed} / {total}");
-                Paragraph::new(progress_line).render(chunks[1], frame);
+                let label = format!("{elapsed} / {total}");
+                ProgressBar::new()
+                    .ratio(ratio.clamp(0.0, 1.0))
+                    .label(&label)
+                    .style(Style::new().fg(theme::BRIGHT))
+                    .gauge_style(theme::progress_filled())
+                    .render(chunks[2], frame);
 
-                // Status indicators
-                let status_icon = match state.status {
-                    PlaybackStatus::Playing => "▶",
-                    PlaybackStatus::Paused => "⏸",
-                };
-                let shuffle = match state.shuffle {
-                    ShuffleState::On => " 🔀",
-                    ShuffleState::Off => "",
-                };
-                let repeat = match state.repeat {
-                    RepeatMode::Off => "",
-                    RepeatMode::Track => " 🔂",
-                    RepeatMode::Context => " 🔁",
-                };
-                let status_line = format!("{status_icon}  vol {}{shuffle}{repeat}", state.volume);
-                Paragraph::new(status_line).render(chunks[2], frame);
+                render_status_line(state, chunks[3], frame);
 
-                // Help line
-                let help = "/ search  d devices  space play/pause  n next  p prev  +/- vol  q quit";
-                Paragraph::new(help)
-                    .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
-                    .render(chunks[4], frame);
-
-                // Error overlay
-                if let Some(ref err) = self.error {
-                    let err_area =
-                        Rect::new(area.x, area.bottom().saturating_sub(2), area.width, 1);
-                    Paragraph::new(format!("⚠ {err}"))
-                        .style(Style::default().fg(PackedRgba::rgba(255, 100, 100, 255)))
-                        .render(err_area, frame);
+                if has_spectrum && chunks[5].height >= 2 {
+                    self.render_spectrum(chunks[5], frame);
                 }
+
+                render_help_line(
+                    "/ search  d devices  ␣ play/pause  n/p skip  +/- vol  s shfl  r rpt  q quit",
+                    chunks[6],
+                    frame,
+                );
+
+                self.render_error(inner, frame);
             }
         }
     }
 
+    fn render_spectrum(&self, area: Rect, frame: &mut Frame) {
+        let block = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .style(Style::new().fg(theme::DIM));
+        let inner = block.inner(area);
+        block.render(area, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
+        let mut painter = Painter::for_area(inner, Mode::Braille);
+        let (canvas_w, canvas_h) = painter.size();
+        let bands = self.spectrum.len().max(1);
+        let col_width = (usize::from(canvas_w) / bands).max(1);
+
+        for (i, &val) in self.spectrum.iter().enumerate() {
+            let height = f64_to_i32(val * f64::from(canvas_h), 0, i32::from(canvas_h));
+            let x_start = i32::try_from(i.saturating_mul(col_width)).unwrap_or(i32::MAX);
+
+            let frac = f64::from(u32::try_from(i).unwrap_or(u32::MAX))
+                / f64::from(u32::try_from(bands).unwrap_or(1));
+            let color = spectrum_color(frac);
+
+            let col_w = i32::try_from(col_width).unwrap_or(i32::MAX);
+            for dx in 0..col_w {
+                let x_pos = x_start.saturating_add(dx);
+                if x_pos >= i32::from(canvas_w) {
+                    break;
+                }
+                let baseline = i32::from(canvas_h) - 1;
+                for dy in 0..height {
+                    painter.point_colored(x_pos, baseline - dy, color);
+                }
+            }
+        }
+
+        Canvas::from_painter(&painter)
+            .style(Style::new().fg(theme::GREEN))
+            .render(inner, frame);
+    }
+
     fn view_search(&self, area: Rect, frame: &mut Frame) {
+        let outer = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Search ")
+            .style(if self.search_focused {
+                theme::border_focused()
+            } else {
+                theme::border()
+            });
+        let inner = outer.inner(area);
+        outer.render(area, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
         let chunks = Flex::vertical()
             .constraints([
                 Constraint::Fixed(1), // search input
-                Constraint::Min(1),   // results list
-                Constraint::Fixed(1), // now-playing status bar
-                Constraint::Fixed(1), // help line
+                Constraint::Fixed(1), // spacer
+                Constraint::Min(1),   // results
+                Constraint::Fixed(1), // status bar
+                Constraint::Fixed(1), // help
             ])
-            .split(area);
+            .split(inner);
 
-        // Search input
-        self.search_input.clone().render(chunks[0], frame);
+        let mut input = self.search_input.clone();
+        input = input
+            .with_style(Style::new().fg(theme::WHITE))
+            .with_cursor_style(Style::new().fg(theme::GREEN))
+            .with_placeholder("Search tracks…")
+            .with_placeholder_style(theme::muted());
+        input.render(chunks[0], frame);
 
-        // Results list
         if self.search_results.is_empty() {
             let msg = if self.search_input.value().is_empty() {
-                "Type a query and press Enter to search"
+                "Type to search"
             } else {
                 "No results"
             };
             Paragraph::new(msg)
-                .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
-                .render(chunks[1], frame);
+                .style(theme::muted())
+                .render(chunks[2], frame);
         } else {
             let items: Vec<ListItem> = self
                 .search_results
                 .iter()
                 .map(|track| {
-                    let artists = if track.artists.is_empty() {
-                        "Unknown Artist".to_string()
-                    } else {
-                        track
-                            .artists
-                            .iter()
-                            .map(|a| a.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    };
-                    let line = format!(
-                        "{} — {} ({})",
-                        track.name,
-                        artists,
-                        format_duration(track.duration)
-                    );
-                    ListItem::new(line)
+                    let artists = format_artists(&track.artists);
+                    let dur = format_duration(track.duration);
+                    ListItem::new(format!("{} — {} ({})", track.name, artists, dur))
                 })
                 .collect();
 
             let list = List::new(items)
-                .highlight_style(Style::default().fg(PackedRgba::rgba(0, 255, 0, 255)))
+                .style(theme::list_normal())
+                .highlight_style(theme::list_selected())
                 .highlight_symbol("▶ ");
 
             let mut state = self.search_list_state.clone();
-            StatefulWidget::render(&list, chunks[1], frame, &mut state);
+            StatefulWidget::render(&list, chunks[2], frame, &mut state);
         }
 
-        // Now-playing status bar
-        if let Some(ref state) = self.playback {
-            let icon = match state.status {
-                PlaybackStatus::Playing => "▶",
-                PlaybackStatus::Paused => "⏸",
-            };
-            let track_info = state
-                .track
-                .as_ref()
-                .map_or("Nothing playing".to_string(), |t| {
-                    let artists = if t.artists.is_empty() {
-                        "Unknown".to_string()
-                    } else {
-                        t.artists
-                            .iter()
-                            .map(|a| a.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    };
-                    format!("{} — {}", t.name, artists)
-                });
-            Paragraph::new(format!("{icon} {track_info}"))
-                .style(Style::default().fg(PackedRgba::rgba(180, 180, 180, 255)))
-                .render(chunks[2], frame);
-        }
+        self.render_mini_status(chunks[3], frame);
 
-        // Help line
         let help = if self.search_focused {
             "Enter search  Esc cancel"
         } else {
-            "/ search  j/k navigate  Enter play  Esc now playing  q quit"
+            "/ search  j/k navigate  Enter/␣ play  Esc back  q back"
         };
-        Paragraph::new(help)
-            .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
-            .render(chunks[3], frame);
-
-        // Error overlay
-        if let Some(ref err) = self.error {
-            let err_area = Rect::new(area.x, area.bottom().saturating_sub(2), area.width, 1);
-            Paragraph::new(format!("⚠ {err}"))
-                .style(Style::default().fg(PackedRgba::rgba(255, 100, 100, 255)))
-                .render(err_area, frame);
-        }
+        render_help_line(help, chunks[4], frame);
+        self.render_error(inner, frame);
     }
 
     fn view_devices(&self, area: Rect, frame: &mut Frame) {
+        let outer = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Devices ")
+            .style(theme::border());
+        let inner = outer.inner(area);
+        outer.render(area, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
         let chunks = Flex::vertical()
             .constraints([
-                Constraint::Fixed(1), // title
                 Constraint::Min(1),   // device list
-                Constraint::Fixed(1), // help line
+                Constraint::Fixed(1), // status bar
+                Constraint::Fixed(1), // help
             ])
-            .split(area);
-
-        Paragraph::new("Playback Devices").render(chunks[0], frame);
+            .split(inner);
 
         if self.devices.is_empty() {
             Paragraph::new("No devices found")
-                .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
-                .render(chunks[1], frame);
+                .style(theme::muted())
+                .render(chunks[0], frame);
         } else {
             let items: Vec<ListItem> = self
                 .devices
                 .iter()
                 .map(|dev| {
                     let active = if dev.active.is_active() {
-                        " [active]"
+                        " ● active"
                     } else {
                         ""
                     };
-                    let line = format!(
+                    ListItem::new(format!(
                         "{} ({}){active}",
                         dev.name,
                         format_device_type(dev.device_type),
-                    );
-                    ListItem::new(line)
+                    ))
                 })
                 .collect();
 
             let list = List::new(items)
-                .highlight_style(Style::default().fg(PackedRgba::rgba(0, 255, 0, 255)))
+                .style(theme::list_normal())
+                .highlight_style(theme::list_selected())
                 .highlight_symbol("▶ ");
 
             let mut state = self.device_list_state.clone();
-            StatefulWidget::render(&list, chunks[1], frame, &mut state);
+            StatefulWidget::render(&list, chunks[0], frame, &mut state);
         }
 
-        let help = "j/k navigate  Enter/Space transfer  Esc back  q back";
-        Paragraph::new(help)
-            .style(Style::default().fg(PackedRgba::rgba(128, 128, 128, 255)))
-            .render(chunks[2], frame);
+        self.render_mini_status(chunks[1], frame);
+        render_help_line(
+            "j/k navigate  Enter/␣ transfer  Esc back  q back",
+            chunks[2],
+            frame,
+        );
+        self.render_error(inner, frame);
     }
+
+    fn render_mini_status(&self, area: Rect, frame: &mut Frame) {
+        if let Some(ref state) = self.playback {
+            let (icon, style) = match state.status {
+                PlaybackStatus::Playing => ("▶", theme::playing()),
+                PlaybackStatus::Paused => ("⏸", theme::paused()),
+            };
+            let info = state
+                .track
+                .as_ref()
+                .map_or("Nothing playing".to_string(), |t| {
+                    let artists = format_artists(&t.artists);
+                    format!("{} — {}", t.name, artists)
+                });
+            let line = Line::from_spans([
+                Span::styled(icon, style),
+                Span::raw(" "),
+                Span::styled(info, theme::body()),
+            ]);
+            Paragraph::new(line).render(area, frame);
+        }
+    }
+
+    fn render_error(&self, area: Rect, frame: &mut Frame) {
+        if let Some(ref err) = self.error {
+            let y = area.bottom().saturating_sub(2);
+            if y >= area.y {
+                let err_area = Rect::new(area.x, y, area.width, 1);
+                Paragraph::new(format!("⚠ {err}"))
+                    .style(theme::error())
+                    .render(err_area, frame);
+            }
+        }
+    }
+}
+
+fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
+    if len == 0 {
+        return;
+    }
+    let cur = state.selected().unwrap_or(0);
+    let next = if direction > 0 {
+        if cur + 1 >= len { 0 } else { cur + 1 }
+    } else if cur == 0 {
+        len - 1
+    } else {
+        cur - 1
+    };
+    state.select(Some(next));
+}
+
+fn render_track_info(state: &PlayState, area: Rect, frame: &mut Frame) {
+    let rows = Flex::vertical()
+        .constraints([
+            Constraint::Fixed(1),
+            Constraint::Fixed(1),
+            Constraint::Fixed(1),
+        ])
+        .split(area);
+
+    match state.track {
+        Some(ref track) => {
+            let artists = format_artists(&track.artists);
+            Paragraph::new(Line::from(Span::styled(&track.name, theme::track_name())))
+                .render(rows[0], frame);
+            Paragraph::new(Line::from(Span::styled(&artists, theme::artist())))
+                .render(rows[1], frame);
+            Paragraph::new(Line::from(Span::styled(&track.album.name, theme::album())))
+                .render(rows[2], frame);
+        }
+        None => {
+            Paragraph::new(Line::from(Span::styled("No track", theme::muted())))
+                .render(rows[0], frame);
+        }
+    }
+}
+
+fn render_status_line(state: &PlayState, area: Rect, frame: &mut Frame) {
+    let (icon, icon_style) = match state.status {
+        PlaybackStatus::Playing => ("▶", theme::playing()),
+        PlaybackStatus::Paused => ("⏸", theme::paused()),
+    };
+
+    let mut spans = vec![Span::styled(icon, icon_style), Span::raw("  ")];
+
+    let vol_icon = if state.volume.get() == 0 {
+        "🔇"
+    } else if state.volume.get() < 30 {
+        "🔈"
+    } else if state.volume.get() < 70 {
+        "🔉"
+    } else {
+        "🔊"
+    };
+    spans.push(Span::styled(
+        format!("{vol_icon} {}", state.volume),
+        theme::body(),
+    ));
+
+    if state.shuffle == ShuffleState::On {
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled("🔀 on", theme::active_badge()));
+    }
+
+    match state.repeat {
+        RepeatMode::Off => {}
+        RepeatMode::Track => {
+            spans.push(Span::raw("  "));
+            spans.push(Span::styled("🔂 track", theme::active_badge()));
+        }
+        RepeatMode::Context => {
+            spans.push(Span::raw("  "));
+            spans.push(Span::styled("🔁 all", theme::active_badge()));
+        }
+    }
+
+    let line = Line::from_spans(spans);
+    Paragraph::new(line).render(area, frame);
+}
+
+fn render_help_line(text: &str, area: Rect, frame: &mut Frame) {
+    Paragraph::new(text)
+        .style(theme::help())
+        .render(area, frame);
+}
+
+/// Clamp and round an `f64` into an `i32` range.
+fn f64_to_i32(val: f64, min: i32, max: i32) -> i32 {
+    let clamped = val.round().clamp(f64::from(min), f64::from(max));
+    // After clamping to i32 range, the integer part fits.
+    #[allow(clippy::cast_possible_truncation)]
+    let result = clamped as i32;
+    result
+}
+
+/// Interpolate between the spectrum low and high colors.
+fn spectrum_color(frac: f64) -> ftui::PackedRgba {
+    let inv = 1.0 - frac;
+    let red = (f64::from(theme::SPEC_LOW.r()) * inv + f64::from(theme::SPEC_HIGH.r()) * frac)
+        .round()
+        .clamp(0.0, 255.0);
+    let green = (f64::from(theme::SPEC_LOW.g()) * inv + f64::from(theme::SPEC_HIGH.g()) * frac)
+        .round()
+        .clamp(0.0, 255.0);
+    let blue = (f64::from(theme::SPEC_LOW.b()) * inv + f64::from(theme::SPEC_HIGH.b()) * frac)
+        .round()
+        .clamp(0.0, 255.0);
+    // SAFETY: clamped to 0..=255 above
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    ftui::PackedRgba::rgb(red as u8, green as u8, blue as u8)
+}
+
+fn format_artists(artists: &[sp_core::Artist]) -> String {
+    if artists.is_empty() {
+        return "Unknown Artist".to_string();
+    }
+    artists
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn format_device_type(dt: sp_core::DeviceType) -> &'static str {
@@ -656,14 +919,12 @@ fn format_device_type(dt: sp_core::DeviceType) -> &'static str {
     }
 }
 
-/// Format a `Duration` as `m:ss`.
 fn format_duration(d: Duration) -> String {
     let total_secs = d.as_secs();
     let mins = total_secs / 60;
     let secs = total_secs % 60;
     format!("{mins}:{secs:02}")
 }
-
 #[cfg(test)]
 mod tests {
     use std::sync::LazyLock;
