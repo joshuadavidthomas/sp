@@ -1,6 +1,7 @@
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::SearchResults;
+use sp_core::Track;
 
 /// All messages that drive TUI state transitions.
 ///
@@ -43,7 +44,7 @@ pub enum Msg {
     /// A command failed.
     CommandFailed(String),
 
-    // Search
+    // View navigation and data
     /// Search results received from daemon.
     SearchResults(SearchResults),
     /// Move selection down in a list.
@@ -56,8 +57,12 @@ pub enum Msg {
     OpenSearch,
     /// Open device picker.
     OpenDevices,
+    /// Open queue view.
+    OpenQueue,
     /// Device list received from daemon.
     GotDevices(Vec<DeviceInfo>),
+    /// Queue received from daemon.
+    GotQueue(Vec<Track>),
     /// Switch to the now-playing view.
     GoNowPlaying,
 

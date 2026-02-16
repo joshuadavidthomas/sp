@@ -418,8 +418,8 @@ Browse, search, and navigate the Spotify library from the TUI.
 
 ### 4.2 Queue view
 
-- [ ] Display upcoming tracks
-- [ ] Navigate with j/k
+- [x] Display upcoming tracks
+- [x] Navigate with j/k
 - [ ] Reorder tracks
 - [ ] Remove from queue
 

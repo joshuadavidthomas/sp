@@ -34,6 +34,7 @@ use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
 use sp_core::SearchResults;
 use sp_core::ShuffleState;
+use sp_core::Track;
 use sp_core::TrackId;
 use sp_core::Volume;
 use sp_protocol::Request;
@@ -53,6 +54,8 @@ pub enum ActiveView {
     Search,
     /// Device picker — switch playback target.
     Devices,
+    /// Queue — upcoming tracks.
+    Queue,
 }
 
 /// An entry in the flattened search result list.
@@ -109,6 +112,10 @@ pub struct TuiApp {
     devices: Vec<DeviceInfo>,
     /// List selection state for device picker.
     device_list_state: ListState,
+    /// Upcoming tracks in the playback queue.
+    queue_tracks: Vec<Track>,
+    /// List selection state for queue view.
+    queue_list_state: ListState,
     /// Tick counter for animation.
     tick: u64,
     /// Simulated spectrum data (32 frequency bands).
@@ -137,6 +144,8 @@ impl TuiApp {
             search_list_state: ListState::default(),
             devices: Vec::new(),
             device_list_state: ListState::default(),
+            queue_tracks: Vec::new(),
+            queue_list_state: ListState::default(),
             tick: 0,
             spectrum: vec![0.0; 32],
             search_generation: 0,
@@ -291,6 +300,7 @@ impl Model for TuiApp {
             ActiveView::NowPlaying => self.view_now_playing(area, frame),
             ActiveView::Search => self.view_search(area, frame),
             ActiveView::Devices => self.view_devices(area, frame),
+            ActiveView::Queue => self.view_queue(area, frame),
         }
     }
 
@@ -311,10 +321,14 @@ impl TuiApp {
             Event::Key(k) if k.code == KeyCode::Escape => self.update_action(Msg::GoNowPlaying),
             Event::Key(k) if k.is_char('/') => self.update_action(Msg::OpenSearch),
             Event::Key(k) if k.is_char('d') => self.update_action(Msg::OpenDevices),
+            Event::Key(k) if k.is_char('u') => self.update_action(Msg::OpenQueue),
             Event::Key(k) if k.is_char('q') => self.update_action(Msg::Quit),
             Event::Key(k)
                 if k.is_char(' ')
-                    && (self.view == ActiveView::Search || self.view == ActiveView::Devices) =>
+                    && matches!(
+                        self.view,
+                        ActiveView::Search | ActiveView::Devices | ActiveView::Queue
+                    ) =>
             {
                 self.update_action(Msg::Select)
             }
@@ -363,7 +377,12 @@ impl TuiApp {
     /// Handle an already-interpreted action message.
     fn update_action(&mut self, msg: Msg) -> Cmd<Msg> {
         match msg {
-            Msg::Quit if self.view == ActiveView::Search || self.view == ActiveView::Devices => {
+            Msg::Quit
+                if matches!(
+                    self.view,
+                    ActiveView::Search | ActiveView::Devices | ActiveView::Queue
+                ) =>
+            {
                 self.view = ActiveView::NowPlaying;
                 Cmd::none()
             }
@@ -378,6 +397,10 @@ impl TuiApp {
             Msg::OpenDevices => {
                 self.view = ActiveView::Devices;
                 self.bridge.cmd_get_devices()
+            }
+            Msg::OpenQueue => {
+                self.view = ActiveView::Queue;
+                self.bridge.cmd_get_queue()
             }
             Msg::GoNowPlaying => {
                 self.view = ActiveView::NowPlaying;
@@ -405,6 +428,16 @@ impl TuiApp {
                 Cmd::none()
             }
             Msg::Select if self.view == ActiveView::Devices => self.transfer_to_selected(),
+
+            Msg::SelectNext if self.view == ActiveView::Queue => {
+                self.move_queue_selection(1);
+                Cmd::none()
+            }
+            Msg::SelectPrev if self.view == ActiveView::Queue => {
+                self.move_queue_selection(-1);
+                Cmd::none()
+            }
+            Msg::Select if self.view == ActiveView::Queue => self.play_selected_queue_track(),
 
             Msg::TogglePlayPause => self.update_playback_toggle(),
             Msg::NextTrack => self.bridge.cmd_fire_and_forget(Request::Next),
@@ -460,6 +493,15 @@ impl TuiApp {
                 }
                 Cmd::none()
             }
+            Msg::GotQueue(tracks) => {
+                self.queue_tracks = tracks;
+                if self.queue_tracks.is_empty() {
+                    self.queue_list_state.select(None);
+                } else {
+                    self.queue_list_state.select(Some(0));
+                }
+                Cmd::none()
+            }
             Msg::Tick => {
                 self.tick += 1;
                 if let Some(ref mut state) = self.playback
@@ -505,6 +547,20 @@ impl TuiApp {
     fn move_device_selection(&mut self, direction: i32) {
         let len = self.devices.len();
         move_list_selection(&mut self.device_list_state, len, direction);
+    }
+
+    fn move_queue_selection(&mut self, direction: i32) {
+        let len = self.queue_tracks.len();
+        move_list_selection(&mut self.queue_list_state, len, direction);
+    }
+
+    fn play_selected_queue_track(&mut self) -> Cmd<Msg> {
+        if let Some(idx) = self.queue_list_state.selected()
+            && let Some(track) = self.queue_tracks.get(idx)
+        {
+            return self.bridge.cmd_play_track(track.id.clone());
+        }
+        Cmd::none()
     }
 
     fn transfer_to_selected(&mut self) -> Cmd<Msg> {
@@ -667,7 +723,7 @@ impl TuiApp {
                 }
 
                 render_help_line(
-                    "/ search  d devices  ␣ play/pause  n/p skip  +/- vol  s shfl  r rpt  q quit",
+                    "/ search  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  s shfl  r rpt  q quit",
                     chunks[6],
                     frame,
                 );
@@ -854,6 +910,63 @@ impl TuiApp {
         self.render_mini_status(chunks[1], frame);
         render_help_line(
             "j/k navigate  Enter/␣ transfer  Esc back  q back",
+            chunks[2],
+            frame,
+        );
+        self.render_error(inner, frame);
+    }
+
+    fn view_queue(&self, area: Rect, frame: &mut Frame) {
+        let outer = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Queue ")
+            .style(theme::border());
+        let inner = outer.inner(area);
+        outer.render(area, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
+        let chunks = Flex::vertical()
+            .constraints([
+                Constraint::Min(1),   // track list
+                Constraint::Fixed(1), // status bar
+                Constraint::Fixed(1), // help
+            ])
+            .split(inner);
+
+        if self.queue_tracks.is_empty() {
+            Paragraph::new("Queue is empty")
+                .style(theme::muted())
+                .render(chunks[0], frame);
+        } else {
+            let items: Vec<ListItem> = self
+                .queue_tracks
+                .iter()
+                .enumerate()
+                .map(|(i, track)| {
+                    let name = &track.name;
+                    let artists = format_artists(&track.artists);
+                    let dur = format_duration(track.duration);
+                    let num = i + 1;
+                    ListItem::new(format!("{num:>3}  {name} — {artists}  ({dur})"))
+                })
+                .collect();
+
+            let list = List::new(items)
+                .style(theme::list_normal())
+                .highlight_style(theme::list_selected())
+                .highlight_symbol("▶ ");
+
+            let mut state = self.queue_list_state.clone();
+            StatefulWidget::render(&list, chunks[0], frame, &mut state);
+        }
+
+        self.render_mini_status(chunks[1], frame);
+        render_help_line(
+            "j/k navigate  Enter/␣ play  Esc back  q back",
             chunks[2],
             frame,
         );
@@ -1353,5 +1466,75 @@ mod tests {
         let mut app = test_app();
         let cmd = app.init();
         assert!(matches!(cmd, Cmd::Task(..)));
+    }
+
+    #[test]
+    fn open_queue_switches_view() {
+        let mut app = test_app();
+        let cmd = app.update(Msg::OpenQueue);
+        assert_eq!(app.view, ActiveView::Queue);
+        // Should return a task to fetch the queue
+        assert!(matches!(cmd, Cmd::Task(..)));
+    }
+
+    #[test]
+    fn got_queue_populates_tracks() {
+        let mut app = test_app();
+        app.view = ActiveView::Queue;
+        let tracks = vec![sample_track(), sample_track()];
+        app.update(Msg::GotQueue(tracks));
+        assert_eq!(app.queue_tracks.len(), 2);
+        assert_eq!(app.queue_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn got_queue_empty_selects_none() {
+        let mut app = test_app();
+        app.view = ActiveView::Queue;
+        app.update(Msg::GotQueue(vec![]));
+        assert!(app.queue_tracks.is_empty());
+        assert_eq!(app.queue_list_state.selected(), None);
+    }
+
+    #[test]
+    fn queue_selection_navigates() {
+        let mut app = test_app();
+        app.view = ActiveView::Queue;
+        app.queue_tracks = vec![sample_track(), sample_track(), sample_track()];
+        app.queue_list_state.select(Some(0));
+
+        app.update(Msg::SelectNext);
+        assert_eq!(app.queue_list_state.selected(), Some(1));
+
+        app.update(Msg::SelectNext);
+        assert_eq!(app.queue_list_state.selected(), Some(2));
+
+        // Wraps around
+        app.update(Msg::SelectNext);
+        assert_eq!(app.queue_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn queue_selection_navigates_up() {
+        let mut app = test_app();
+        app.view = ActiveView::Queue;
+        app.queue_tracks = vec![sample_track(), sample_track(), sample_track()];
+        app.queue_list_state.select(Some(0));
+
+        // Wraps to end
+        app.update(Msg::SelectPrev);
+        assert_eq!(app.queue_list_state.selected(), Some(2));
+
+        app.update(Msg::SelectPrev);
+        assert_eq!(app.queue_list_state.selected(), Some(1));
+    }
+
+    #[test]
+    fn quit_from_queue_goes_to_now_playing() {
+        let mut app = test_app();
+        app.view = ActiveView::Queue;
+        let cmd = app.update(Msg::Quit);
+        assert!(matches!(cmd, Cmd::None));
+        assert_eq!(app.view, ActiveView::NowPlaying);
     }
 }

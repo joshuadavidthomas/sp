@@ -110,4 +110,14 @@ impl DaemonBridge {
     pub fn cmd_transfer(&self, device_id: DeviceId) -> Cmd<Msg> {
         self.cmd_fire_and_forget(Request::Transfer { device_id })
     }
+
+    /// Create a command that fetches the current playback queue.
+    pub fn cmd_get_queue(&self) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(move || match bridge.request(Request::GetQueue) {
+            Ok(Response::Queue(tracks)) => Msg::GotQueue(tracks),
+            Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+            Err(e) => Msg::CommandFailed(e.to_string()),
+        })
+    }
 }
