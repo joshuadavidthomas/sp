@@ -211,8 +211,11 @@ const NUM_SPECTRUM_BANDS: usize = 32;
 /// Rising values use instant peak capture (no smoothing) so peaks appear
 /// on the same frame the data arrives — only falling values trail off.
 const SPECTRUM_DECAY: f64 = 0.12;
-/// Per-tick multiplier when no spectrum data is arriving (silence / paused).
+/// Per-tick multiplier during quiet moments in active playback.
 const SPECTRUM_SILENCE_DECAY: f64 = 0.88;
+/// Per-tick multiplier when playback is paused or stopped — slower than
+/// the in-music decay so bars fade out gracefully (~1.5 s at 60 fps).
+const SPECTRUM_PAUSE_DECAY: f64 = 0.96;
 /// Delay before applying spectrum data to compensate for audio backend
 /// latency. The spectrum analysis captures samples at write-time, but
 /// `PulseAudio` (or ALSA/PipeWire) buffers those same samples for 20-60ms
@@ -1277,12 +1280,30 @@ impl TuiApp {
     /// When all targets are zero (no audio / paused / disconnected),
     /// applies a faster multiplicative decay so bars fade to silence.
     fn smooth_spectrum(&mut self) {
+        // When playback isn't active (paused, stopped, song ended), zero
+        // the targets so the displayed bars decay to silence instead of
+        // freezing at the last frame.
+        let playing = self
+            .playback
+            .as_ref()
+            .is_some_and(|s| s.status.is_playing());
+        if !playing {
+            for t in &mut self.spectrum_target {
+                *t = 0.0;
+            }
+        }
+
         let all_silent = self.spectrum_target.iter().all(|&v| v == 0.0);
+        let decay_rate = if playing {
+            SPECTRUM_SILENCE_DECAY
+        } else {
+            SPECTRUM_PAUSE_DECAY
+        };
 
         for (current, &target) in self.spectrum.iter_mut().zip(self.spectrum_target.iter()) {
             if all_silent {
                 // Exponential decay toward silence.
-                *current *= SPECTRUM_SILENCE_DECAY;
+                *current *= decay_rate;
                 // Snap to zero below perceptual threshold to avoid
                 // floating-point dust keeping the visualizer "alive."
                 if *current < 0.001 {
@@ -3194,6 +3215,7 @@ mod tests {
     #[test]
     fn smooth_spectrum_instant_peak_capture() {
         let mut app = test_app();
+        app.playback = Some(sample_play_state()); // must be playing
         // Set a target — displayed values start at zero
         for t in &mut app.spectrum_target {
             *t = 1.0;
@@ -3213,6 +3235,7 @@ mod tests {
     #[test]
     fn smooth_spectrum_decay_moves_toward_target() {
         let mut app = test_app();
+        app.playback = Some(sample_play_state()); // must be playing
         // Start high
         for v in &mut app.spectrum {
             *v = 1.0;
@@ -3258,10 +3281,12 @@ mod tests {
     #[test]
     fn spectrum_silence_decay_is_multiplicative() {
         let mut app = test_app();
+        app.playback = Some(sample_play_state()); // playing — uses in-music decay
         for v in &mut app.spectrum {
             *v = 1.0;
         }
-        // All targets zero — silence path
+        // All targets zero — silence path during active playback
+        // (e.g. a quiet moment in the song)
 
         app.smooth_spectrum();
 
@@ -3298,6 +3323,7 @@ mod tests {
     #[test]
     fn spectrum_convergence_after_many_ticks() {
         let mut app = test_app();
+        app.playback = Some(sample_play_state()); // must be playing
         for t in &mut app.spectrum_target {
             *t = 0.75;
         }
@@ -3311,6 +3337,43 @@ mod tests {
             assert!(
                 (v - 0.75).abs() < 0.01,
                 "should have converged to 0.75, got {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn spectrum_decays_when_paused() {
+        let mut app = test_app();
+        let mut state = sample_play_state();
+        state.status = PlaybackStatus::Paused;
+        app.playback = Some(state);
+        // Simulate active spectrum from before pause
+        for v in &mut app.spectrum {
+            *v = 0.8;
+        }
+        for t in &mut app.spectrum_target {
+            *t = 0.7;
+        }
+
+        // First tick uses slower pause decay, not the faster in-music decay
+        app.smooth_spectrum();
+        for &v in &app.spectrum {
+            assert!(
+                (v - 0.8 * SPECTRUM_PAUSE_DECAY).abs() < 0.001,
+                "expected pause decay rate (~{}), got {v}",
+                0.8 * SPECTRUM_PAUSE_DECAY,
+            );
+        }
+
+        // After enough ticks, should fully decay to zero
+        for _ in 0..500 {
+            app.smooth_spectrum();
+        }
+
+        for &v in &app.spectrum {
+            assert!(
+                v == 0.0,
+                "band should have decayed to zero when paused, got {v}"
             );
         }
     }
