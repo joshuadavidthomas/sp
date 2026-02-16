@@ -1277,8 +1277,10 @@ impl TuiApp {
     /// how hardware spectrum analyzers work and eliminates perceived lag
     /// between audio and visualization.
     ///
-    /// When all targets are zero (no audio / paused / disconnected),
-    /// applies a faster multiplicative decay so bars fade to silence.
+    /// When all targets are zero, applies multiplicative decay so bars
+    /// fade to silence. The rate depends on context: fast during active
+    /// playback (quiet passages track the audio), slow on pause/stop
+    /// (bars settle gracefully).
     fn smooth_spectrum(&mut self) {
         // When playback isn't active (paused, stopped, song ended), zero
         // the targets so the displayed bars decay to silence instead of

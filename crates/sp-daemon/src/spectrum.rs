@@ -20,7 +20,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(16);
 /// Run the spectrum analysis broadcast loop.
 ///
 /// Reads audio samples from the shared ring buffer, runs FFT analysis,
-/// and sends [`Event::SpectrumUpdate`] on the broadcast channel at ~30 Hz.
+/// and sends [`Event::SpectrumUpdate`] on the broadcast channel at ~60 Hz.
 ///
 /// Skips analysis when the ring buffer has no new data (no audio playing).
 ///

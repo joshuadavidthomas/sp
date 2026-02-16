@@ -308,9 +308,6 @@ impl SpotifyProvider {
         Ok(client)
     }
 
-    /// Clone the rspotify client from the runtime, dropping the lock
-    /// before any `.await` calls. This avoids holding the mutex across
-    /// async I/O operations.
     /// Poll the Spotify devices endpoint until our Spirc device appears.
     ///
     /// Spirc registration is asynchronous — the device may take a few
@@ -351,23 +348,13 @@ impl SpotifyProvider {
         guard.as_ref().and_then(|rt| rt.target_device_id.clone())
     }
 
-    /// Check whether the current target device is our own Spirc device.
-    ///
-    /// When true, playback commands can go through the local Spirc
-    /// instead of the Web API for lower latency.
-    async fn is_targeting_self(&self) -> bool {
-        let guard = self.inner.lock().await;
-        match guard.as_ref() {
-            Some(rt) => rt.target_device_id == rt.self_device_id,
-            None => false,
-        }
-    }
-
+    /// Clone the rspotify client from the runtime, dropping the lock
+    /// before any `.await` calls. This avoids holding the mutex across
+    /// async I/O operations.
     async fn rspotify_client(&self) -> Result<AuthCodePkceSpotify, SpotifyError> {
         let guard = self.inner.lock().await;
         let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
         Ok(rt.rspotify.clone())
-        // guard dropped here — lock released before any web API calls
     }
 
     #[allow(clippy::needless_pass_by_value)] // used as map_err callback
@@ -457,21 +444,22 @@ impl PlaybackProvider for SpotifyProvider {
     }
 
     async fn set_volume(&self, volume: Volume) -> Result<(), Self::Error> {
-        if self.is_targeting_self().await {
+        let guard = self.inner.lock().await;
+        let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
+
+        if rt.target_device_id == rt.self_device_id {
             // Use Spirc for instant local volume — sets the software mixer
             // immediately and syncs with Spotify through the Connect protocol.
             // No Web API round trip required.
-            let spirc_volume = volume_to_spirc(volume);
-            let guard = self.inner.lock().await;
-            let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
             rt.spirc
-                .set_volume(spirc_volume)
-                .map_err(|e| SpotifyError::Librespot { source: e })?;
-            Ok(())
+                .set_volume(volume_to_spirc(volume))
+                .map_err(|e| SpotifyError::Librespot { source: e })
         } else {
             // Targeting a remote device — must use the Web API.
-            let client = self.rspotify_client().await?;
-            let dev = self.target_device_id().await;
+            // Clone what we need and drop the lock before the network call.
+            let client = rt.rspotify.clone();
+            let dev = rt.target_device_id.clone();
+            drop(guard);
             client
                 .volume(volume.get(), dev.as_deref())
                 .await
