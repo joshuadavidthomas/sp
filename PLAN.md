@@ -624,17 +624,17 @@ impl Sink for AnalysisSink {
 
 ### 4.25.6 sp-tui: Real spectrum consumption
 
-- [ ] Add `Msg::SpectrumUpdate(SpectrumData)` variant
-- [ ] Forward `Event::SpectrumUpdate` in `DaemonEventSub`
-- [ ] Replace synthetic `update_spectrum()` — store received band values, interpolate with attack/decay envelope toward target (keeps 60fps smoothness from 21Hz data)
-- [ ] Fallback: decay to zero when no spectrum data arrives (paused, disconnected, daemon without spectrum support)
-- [ ] Remove synthetic sine wave generation
+- [x] Add `Msg::SpectrumUpdate(SpectrumData)` variant
+- [x] Forward `Event::SpectrumUpdate` in `DaemonEventSub`
+- [x] Replace synthetic `update_spectrum()` — store received band values, interpolate with attack/decay envelope toward target (keeps 60fps smoothness from 21Hz data)
+- [x] Fallback: decay to zero when no spectrum data arrives (paused, disconnected, daemon without spectrum support)
+- [x] Remove synthetic sine wave generation
 
 #### 4.25.6 Tests
 
-- [ ] `Msg::SpectrumUpdate` updates stored spectrum bands
-- [ ] Attack/decay smoothing interpolates toward target values
-- [ ] Spectrum decays to zero when no updates arrive
+- [x] `Msg::SpectrumUpdate` updates stored spectrum bands
+- [x] Attack/decay smoothing interpolates toward target values
+- [x] Spectrum decays to zero when no updates arrive
 
 ### 4.25.7 Verify
 

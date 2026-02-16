@@ -204,6 +204,15 @@ const TICK_INTERVAL: Duration = Duration::from_millis(16);
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
 /// Number of items to fetch per library page.
 const LIBRARY_PAGE_SIZE: u32 = 50;
+/// Number of frequency bands for the spectrum visualizer.
+const NUM_SPECTRUM_BANDS: usize = 32;
+/// Smoothing factor for spectrum attack (rising toward target). Higher =
+/// faster convergence. Tuned for ~60fps tick rate with ~21Hz data.
+const SPECTRUM_ATTACK: f64 = 0.35;
+/// Smoothing factor for spectrum decay (falling toward target).
+const SPECTRUM_DECAY: f64 = 0.12;
+/// Per-tick multiplier when no spectrum data is arriving (silence / paused).
+const SPECTRUM_SILENCE_DECAY: f64 = 0.88;
 
 /// Application state for the TUI.
 pub struct TuiApp {
@@ -266,8 +275,12 @@ pub struct TuiApp {
     state_received_at: Option<Instant>,
     /// Tick counter for animation.
     tick: u64,
-    /// Simulated spectrum data (32 frequency bands).
+    /// Displayed spectrum values (smoothed toward `spectrum_target`).
     spectrum: Vec<f64>,
+    /// Target spectrum values from the latest daemon `SpectrumUpdate`.
+    /// The tick handler interpolates `spectrum` toward these values
+    /// with attack/decay smoothing for 60fps visual smoothness.
+    spectrum_target: Vec<f64>,
     /// Pre-computed per-band colors for the spectrum visualizer.
     spectrum_colors: Vec<ftui::PackedRgba>,
     /// Reusable painter for the spectrum canvas, avoids per-frame allocation.
@@ -320,9 +333,11 @@ impl TuiApp {
             library_playlists_list_state: ListState::default(),
             state_received_at: None,
             tick: 0,
-            spectrum: vec![0.0; 32],
-            spectrum_colors: (0..32)
-                .map(|i| spectrum_color(f64::from(i) / 32.0))
+            spectrum: vec![0.0; NUM_SPECTRUM_BANDS],
+            spectrum_target: vec![0.0; NUM_SPECTRUM_BANDS],
+            #[allow(clippy::cast_precision_loss)] // 32 bands always fits in f64
+            spectrum_colors: (0..NUM_SPECTRUM_BANDS)
+                .map(|i| spectrum_color(i as f64 / NUM_SPECTRUM_BANDS as f64))
                 .collect(),
             spectrum_painter: RefCell::new(Painter::new(0, 0, Mode::Braille)),
             search_generation: 0,
@@ -781,6 +796,10 @@ impl TuiApp {
             | Msg::GotArtistAlbums(_)
             | Msg::GotSavedPlaylists { .. }
             | Msg::GotPlaylistTracks(_) => self.update_library_data(msg),
+            Msg::SpectrumUpdate(data) => {
+                self.apply_spectrum_update(&data.bands);
+                Cmd::none()
+            }
             Msg::Tick => {
                 self.tick += 1;
 
@@ -788,18 +807,7 @@ impl TuiApp {
                     self.debug_stats.tick();
                 }
 
-                if self
-                    .playback
-                    .as_ref()
-                    .is_some_and(|s| s.status.is_playing())
-                {
-                    self.update_spectrum();
-                } else {
-                    // Decay spectrum when paused
-                    for v in &mut self.spectrum {
-                        *v *= 0.95;
-                    }
-                }
+                self.smooth_spectrum();
                 Cmd::none()
             }
             _ => Cmd::none(),
@@ -1188,26 +1196,45 @@ impl TuiApp {
         self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
     }
 
-    /// Advance the simulated spectrum visualizer.
-    fn update_spectrum(&mut self) {
-        // Wrap tick to stay within f64 mantissa precision (u32 range).
-        // Scale phase so animation speed is independent of tick rate.
-        let phase = (self.tick % 6_000_000) as u32;
-        let t = f64::from(phase) * (0.15 / 60.0);
-        let len = u32::try_from(self.spectrum.len()).unwrap_or(u32::MAX);
-        for (i, v) in self.spectrum.iter_mut().enumerate() {
-            let idx = u32::try_from(i).unwrap_or(u32::MAX);
-            let freq = f64::from(idx) / f64::from(len);
-            let wave1 = (t + freq * 6.0).sin() * 0.4 + 0.4;
-            let wave2 = (t * 1.3 + freq * 10.0).cos() * 0.3 + 0.3;
-            let wave3 = (t * 0.7 + freq * 3.0).sin() * 0.2;
-            let target = (wave1 + wave2 + wave3).clamp(0.0, 1.0);
-            // Smooth toward target with fast attack, slow decay.
-            // Factors tuned for ~60fps tick rate.
-            if target > *v {
-                *v += (target - *v) * 0.15;
+    /// Store new spectrum target values from a daemon `SpectrumUpdate`.
+    ///
+    /// Handles band count mismatches: if the daemon sends fewer bands than
+    /// we display, the remaining targets are zeroed; if it sends more, the
+    /// extras are ignored.
+    fn apply_spectrum_update(&mut self, bands: &[f32]) {
+        for (target, &val) in self.spectrum_target.iter_mut().zip(bands.iter()) {
+            *target = f64::from(val).clamp(0.0, 1.0);
+        }
+        // Zero any trailing bands the daemon didn't provide.
+        if bands.len() < self.spectrum_target.len() {
+            for target in &mut self.spectrum_target[bands.len()..] {
+                *target = 0.0;
+            }
+        }
+    }
+
+    /// Interpolate displayed spectrum toward the target values.
+    ///
+    /// Called every tick (~60fps). Uses fast attack / slow decay envelope
+    /// so rising bars snap quickly and falling bars trail smoothly.
+    /// When all targets are zero (no audio / paused / disconnected),
+    /// applies a faster multiplicative decay so bars fade to silence.
+    fn smooth_spectrum(&mut self) {
+        let all_silent = self.spectrum_target.iter().all(|&v| v == 0.0);
+
+        for (current, &target) in self.spectrum.iter_mut().zip(self.spectrum_target.iter()) {
+            if all_silent {
+                // Exponential decay toward silence.
+                *current *= SPECTRUM_SILENCE_DECAY;
+                // Snap to zero below perceptual threshold to avoid
+                // floating-point dust keeping the visualizer "alive."
+                if *current < 0.001 {
+                    *current = 0.0;
+                }
+            } else if target > *current {
+                *current += (target - *current) * SPECTRUM_ATTACK;
             } else {
-                *v += (target - *v) * 0.04;
+                *current += (target - *current) * SPECTRUM_DECAY;
             }
         }
     }
@@ -1238,7 +1265,8 @@ impl TuiApp {
                 }
             }
             Some(ref state) => {
-                let has_spectrum = state.status.is_playing() && inner.height > 10;
+                let has_visible_spectrum = self.spectrum.iter().any(|&v| v > 0.001);
+                let has_spectrum = has_visible_spectrum && inner.height > 10;
                 let chunks = Flex::vertical()
                     .constraints(if has_spectrum {
                         vec![
@@ -2227,6 +2255,7 @@ mod tests {
     use sp_core::ArtistId;
     use sp_core::Playlist;
     use sp_core::PlaylistId;
+    use sp_core::SpectrumData;
     use sp_core::Track;
     use sp_core::TrackId;
 
@@ -2982,5 +3011,199 @@ mod tests {
         });
         assert!(app.library_tracks.is_empty());
         assert_eq!(app.library_tracks_list_state.selected(), None);
+    }
+
+    // Spectrum tests
+
+    #[test]
+    fn spectrum_update_sets_target_values() {
+        let mut app = test_app();
+        let mut bands = vec![0.0_f32; NUM_SPECTRUM_BANDS];
+        bands[0] = 0.8;
+        bands[5] = 0.5;
+        bands[31] = 1.0;
+
+        app.update(Msg::SpectrumUpdate(SpectrumData {
+            bands: bands.clone(),
+        }));
+
+        assert!((app.spectrum_target[0] - 0.8).abs() < 0.001);
+        assert!((app.spectrum_target[5] - 0.5).abs() < 0.001);
+        assert!((app.spectrum_target[31] - 1.0).abs() < 0.001);
+        // Untouched bands should be zero
+        assert!(app.spectrum_target[1] == 0.0);
+    }
+
+    #[test]
+    fn spectrum_update_clamps_out_of_range() {
+        let mut app = test_app();
+        let mut bands = vec![0.0_f32; NUM_SPECTRUM_BANDS];
+        bands[0] = 1.5; // over 1.0
+        bands[1] = -0.3; // negative
+
+        app.update(Msg::SpectrumUpdate(SpectrumData { bands }));
+
+        assert!((app.spectrum_target[0] - 1.0).abs() < 0.001);
+        assert!(app.spectrum_target[1] == 0.0);
+    }
+
+    #[test]
+    fn spectrum_update_handles_fewer_bands() {
+        let mut app = test_app();
+        // Pre-fill targets with non-zero values
+        for t in &mut app.spectrum_target {
+            *t = 0.5;
+        }
+
+        // Send only 4 bands
+        let bands = vec![0.1, 0.2, 0.3, 0.4];
+        app.update(Msg::SpectrumUpdate(SpectrumData { bands }));
+
+        // First 4 should be updated
+        assert!((app.spectrum_target[0] - 0.1).abs() < 0.001);
+        assert!((app.spectrum_target[3] - 0.4).abs() < 0.001);
+        // Remaining should be zeroed
+        for t in &app.spectrum_target[4..] {
+            assert!(*t == 0.0, "trailing band should be zero, got {t}");
+        }
+    }
+
+    #[test]
+    fn spectrum_update_handles_more_bands() {
+        let mut app = test_app();
+        // Send more bands than we have slots
+        let bands = vec![0.7; NUM_SPECTRUM_BANDS + 10];
+        app.update(Msg::SpectrumUpdate(SpectrumData { bands }));
+
+        // All our bands should be set (f32→f64 conversion has small error)
+        for &t in &app.spectrum_target {
+            assert!((t - 0.7).abs() < 0.001, "expected ~0.7, got {t}");
+        }
+    }
+
+    #[test]
+    fn smooth_spectrum_attack_moves_toward_target() {
+        let mut app = test_app();
+        // Set a target — displayed values start at zero
+        for t in &mut app.spectrum_target {
+            *t = 1.0;
+        }
+
+        // Tick once
+        app.smooth_spectrum();
+
+        // Each band should have moved toward 1.0 by SPECTRUM_ATTACK
+        for &v in &app.spectrum {
+            assert!(v > 0.0, "band should have risen from zero");
+            assert!(
+                (v - SPECTRUM_ATTACK).abs() < 0.001,
+                "expected ~{SPECTRUM_ATTACK}, got {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn smooth_spectrum_decay_moves_toward_target() {
+        let mut app = test_app();
+        // Start high
+        for v in &mut app.spectrum {
+            *v = 1.0;
+        }
+        // Target is lower
+        for t in &mut app.spectrum_target {
+            *t = 0.5;
+        }
+
+        app.smooth_spectrum();
+
+        // Should have decayed toward 0.5
+        for &v in &app.spectrum {
+            assert!(v < 1.0, "band should have decayed");
+            let expected = 1.0 + (0.5 - 1.0) * SPECTRUM_DECAY;
+            assert!(
+                (v - expected).abs() < 0.001,
+                "expected ~{expected}, got {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn spectrum_decays_to_zero_when_no_updates() {
+        let mut app = test_app();
+        // Simulate prior spectrum activity
+        for v in &mut app.spectrum {
+            *v = 0.8;
+        }
+        // Targets are all zero (no data arriving)
+        // spectrum_target is already all zeros from construction
+
+        // Tick many times — should decay toward zero
+        for _ in 0..200 {
+            app.smooth_spectrum();
+        }
+
+        for &v in &app.spectrum {
+            assert!(v == 0.0, "band should have decayed to zero, got {v}");
+        }
+    }
+
+    #[test]
+    fn spectrum_silence_decay_is_multiplicative() {
+        let mut app = test_app();
+        for v in &mut app.spectrum {
+            *v = 1.0;
+        }
+        // All targets zero — silence path
+
+        app.smooth_spectrum();
+
+        for &v in &app.spectrum {
+            assert!(
+                (v - SPECTRUM_SILENCE_DECAY).abs() < 0.001,
+                "expected ~{SPECTRUM_SILENCE_DECAY}, got {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn spectrum_empty_bands_triggers_silence_decay() {
+        let mut app = test_app();
+        for v in &mut app.spectrum {
+            *v = 0.5;
+        }
+
+        // Send empty bands (daemon has no audio)
+        app.update(Msg::SpectrumUpdate(SpectrumData { bands: vec![] }));
+
+        // All targets should be zero
+        for &t in &app.spectrum_target {
+            assert!(t == 0.0);
+        }
+
+        // Tick — should decay
+        app.smooth_spectrum();
+        for &v in &app.spectrum {
+            assert!(v < 0.5, "should have decayed from 0.5, got {v}");
+        }
+    }
+
+    #[test]
+    fn spectrum_convergence_after_many_ticks() {
+        let mut app = test_app();
+        for t in &mut app.spectrum_target {
+            *t = 0.75;
+        }
+
+        // Run enough ticks for convergence
+        for _ in 0..100 {
+            app.smooth_spectrum();
+        }
+
+        for &v in &app.spectrum {
+            assert!(
+                (v - 0.75).abs() < 0.01,
+                "should have converged to 0.75, got {v}"
+            );
+        }
     }
 }
