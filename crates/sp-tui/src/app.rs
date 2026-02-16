@@ -1193,6 +1193,12 @@ impl TuiApp {
         } else {
             Self::volume_down(current)
         };
+        // Optimistic update — show the new volume immediately without
+        // waiting for the daemon round trip. The next StateChanged event
+        // from the server will correct any mismatch.
+        if let Some(ref mut state) = self.playback {
+            state.volume = volume;
+        }
         self.bridge.cmd_set_volume(volume)
     }
 
@@ -2405,12 +2411,13 @@ mod tests {
     }
 
     #[test]
-    fn volume_update_does_not_mutate_local_state() {
+    fn volume_update_optimistically_changes_local_state() {
         let mut app = test_app();
-        app.playback = Some(sample_play_state());
+        app.playback = Some(sample_play_state()); // volume starts at 75
         app.update(Msg::VolumeUp);
-        // Server is authority — local state unchanged until broadcast
-        assert_eq!(app.playback.as_ref().unwrap().volume.get(), 75);
+        // Optimistic update — volume changes immediately for responsive UI.
+        // The next StateChanged from the server will correct any mismatch.
+        assert_eq!(app.playback.as_ref().unwrap().volume.get(), 80);
     }
 
     #[test]

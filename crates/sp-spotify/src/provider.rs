@@ -98,6 +98,8 @@ struct SpotifyRuntime {
     spirc: Spirc,
     rspotify: AuthCodePkceSpotify,
     _mixer: Arc<dyn Mixer>,
+    /// Our own Spirc device's ID (if discovered).
+    self_device_id: Option<String>,
     /// The device currently targeted by playback commands. Defaults to
     /// our own Spirc device, but switches when the user transfers to
     /// another device.
@@ -234,6 +236,7 @@ impl SpotifyProvider {
             spirc,
             rspotify,
             _mixer: mixer_instance,
+            self_device_id: device_id.clone(),
             target_device_id: device_id,
         });
 
@@ -348,6 +351,18 @@ impl SpotifyProvider {
         guard.as_ref().and_then(|rt| rt.target_device_id.clone())
     }
 
+    /// Check whether the current target device is our own Spirc device.
+    ///
+    /// When true, playback commands can go through the local Spirc
+    /// instead of the Web API for lower latency.
+    async fn is_targeting_self(&self) -> bool {
+        let guard = self.inner.lock().await;
+        match guard.as_ref() {
+            Some(rt) => rt.target_device_id == rt.self_device_id,
+            None => false,
+        }
+    }
+
     async fn rspotify_client(&self) -> Result<AuthCodePkceSpotify, SpotifyError> {
         let guard = self.inner.lock().await;
         let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
@@ -442,12 +457,26 @@ impl PlaybackProvider for SpotifyProvider {
     }
 
     async fn set_volume(&self, volume: Volume) -> Result<(), Self::Error> {
-        let client = self.rspotify_client().await?;
-        let dev = self.target_device_id().await;
-        client
-            .volume(volume.get(), dev.as_deref())
-            .await
-            .map_err(Self::web_api_err)
+        if self.is_targeting_self().await {
+            // Use Spirc for instant local volume — sets the software mixer
+            // immediately and syncs with Spotify through the Connect protocol.
+            // No Web API round trip required.
+            let spirc_volume = volume_to_spirc(volume);
+            let guard = self.inner.lock().await;
+            let rt = guard.as_ref().ok_or(SpotifyError::NotAuthenticated)?;
+            rt.spirc
+                .set_volume(spirc_volume)
+                .map_err(|e| SpotifyError::Librespot { source: e })?;
+            Ok(())
+        } else {
+            // Targeting a remote device — must use the Web API.
+            let client = self.rspotify_client().await?;
+            let dev = self.target_device_id().await;
+            client
+                .volume(volume.get(), dev.as_deref())
+                .await
+                .map_err(Self::web_api_err)
+        }
     }
 
     async fn set_shuffle(&self, shuffle: ShuffleState) -> Result<(), Self::Error> {
@@ -788,6 +817,26 @@ impl LibraryProvider for SpotifyProvider {
     }
 }
 
+/// Convert our 0–100 `Volume` to librespot's 0–65535 Spirc volume scale.
+///
+/// Maps each percentage to the midpoint of its corresponding range in
+/// the u16 space so that Spotify's floor-division back to 0–100 always
+/// recovers the original value. Without this, almost every value drops
+/// by 1% when round-tripped through the API.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "value is clamped to u16 range"
+)]
+fn volume_to_spirc(volume: Volume) -> u16 {
+    let v = u32::from(volume.get());
+    if v >= 100 {
+        return u16::MAX;
+    }
+    // Midpoint of the range [v*65535/100, (v+1)*65535/100):
+    //   65535 * (2v + 1) / 200
+    (u32::from(u16::MAX) * (2 * v + 1) / 200) as u16
+}
+
 /// Check whether an rspotify error is an HTTP 404.
 ///
 /// Spotify returns 404 when there's no active playback session (e.g.,
@@ -825,5 +874,31 @@ mod tests {
             config.bitrate,
             librespot::playback::config::Bitrate::Bitrate160
         ));
+    }
+
+    #[test]
+    fn volume_to_spirc_boundaries() {
+        // 0% maps to the midpoint of the first band, not 0
+        let zero = volume_to_spirc(Volume::new(0));
+        assert!(zero < 656, "0% should be in first band, got {zero}");
+        assert_eq!(volume_to_spirc(Volume::new(100)), u16::MAX);
+    }
+
+    #[test]
+    fn volume_to_spirc_midpoint() {
+        let half = volume_to_spirc(Volume::new(50));
+        // 50% should be near u16::MAX / 2
+        assert!((i32::from(half) - 32767).unsigned_abs() <= 400);
+    }
+
+    #[test]
+    fn volume_to_spirc_roundtrips_all_values() {
+        // Every percentage must survive floor-division back to 0-100,
+        // which is how Spotify's API reports volume_percent.
+        for pct in 0..=100u8 {
+            let spirc = volume_to_spirc(Volume::new(pct));
+            let back = (u32::from(spirc) * 100 / u32::from(u16::MAX)) as u8;
+            assert_eq!(back, pct, "volume {pct}% -> spirc {spirc} -> back {back}%");
+        }
     }
 }
