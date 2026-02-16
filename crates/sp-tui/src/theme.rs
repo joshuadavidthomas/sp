@@ -91,15 +91,3 @@ pub const DEBUG_WARN: PackedRgba = PackedRgba::rgb(255, 180, 60);
 pub fn debug_border() -> Style {
     Style::new().fg(DEBUG_BORDER)
 }
-
-pub fn debug_label() -> Style {
-    Style::new().fg(DEBUG_LABEL)
-}
-
-pub fn debug_value() -> Style {
-    Style::new().fg(DEBUG_VALUE)
-}
-
-pub fn debug_warn() -> Style {
-    Style::new().fg(DEBUG_WARN).attrs(StyleFlags::BOLD)
-}

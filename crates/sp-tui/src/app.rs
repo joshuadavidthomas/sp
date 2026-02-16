@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
@@ -126,6 +127,75 @@ impl SearchEntry {
     }
 }
 
+/// Cached debug telemetry — snapshotted once per tick in `update()`,
+/// read by `view()` with zero allocations.
+#[derive(Debug, Clone, Copy)]
+struct DebugStats {
+    fps: u32,
+    /// Frame counter for the current 1-second window.
+    frame_count: u32,
+    /// When the current 1-second FPS window started.
+    window_start: Instant,
+    /// Budget snapshot fields (copied out to avoid cloning the String).
+    has_budget: bool,
+    frame_time_us: f64,
+    budget_us: f64,
+    pid_output: f64,
+    e_value: f64,
+    frame_idx: u64,
+    decision: ftui::render::budget::BudgetDecision,
+    in_warmup: bool,
+}
+
+impl Default for DebugStats {
+    fn default() -> Self {
+        Self {
+            fps: 0,
+            frame_count: 0,
+            window_start: Instant::now(),
+            has_budget: false,
+            frame_time_us: 0.0,
+            budget_us: 0.0,
+            pid_output: 0.0,
+            e_value: 0.0,
+            frame_idx: 0,
+            decision: ftui::render::budget::BudgetDecision::Hold,
+            in_warmup: false,
+        }
+    }
+}
+
+impl DebugStats {
+    /// Advance the FPS counter. Called once per tick from `update()`.
+    ///
+    /// Budget telemetry is snapshotted once per second (when the FPS
+    /// window rolls), not every tick — `budget_snapshot()` clones
+    /// through a `RwLock` and we don't want that 60×/sec.
+    fn tick(&mut self) {
+        let now = Instant::now();
+        self.frame_count += 1;
+
+        // Roll the 1-second window and snapshot budget data.
+        if now.duration_since(self.window_start) >= Duration::from_secs(1) {
+            self.fps = self.frame_count;
+            self.frame_count = 0;
+            self.window_start = now;
+
+            // One clone per second is fine.
+            if let Some(snap) = ftui::runtime::budget_snapshot() {
+                self.has_budget = true;
+                self.frame_time_us = snap.frame_time_us;
+                self.budget_us = snap.budget_us;
+                self.pid_output = snap.pid_output;
+                self.e_value = snap.e_value;
+                self.frame_idx = snap.frame_idx;
+                self.decision = snap.decision;
+                self.in_warmup = snap.in_warmup;
+            }
+        }
+    }
+}
+
 /// Volume adjustment step per key press.
 const VOLUME_STEP: u8 = 5;
 /// Tick interval for animation and re-render (~60fps).
@@ -212,8 +282,8 @@ pub struct TuiApp {
     last_searched_query: String,
     /// Whether to show the debug overlay.
     show_debug: bool,
-    /// Rolling window of recent tick timestamps for FPS calculation.
-    debug_tick_times: Vec<Instant>,
+    /// Cached debug stats, updated once per tick (not per frame).
+    debug_stats: DebugStats,
 }
 
 impl TuiApp {
@@ -258,7 +328,7 @@ impl TuiApp {
             search_generation: 0,
             last_searched_query: String::new(),
             show_debug: false,
-            debug_tick_times: Vec::with_capacity(64),
+            debug_stats: DebugStats::default(),
         }
     }
 
@@ -711,14 +781,8 @@ impl TuiApp {
             Msg::Tick => {
                 self.tick += 1;
 
-                // Track tick timestamps for FPS calculation.
                 if self.show_debug {
-                    let now = Instant::now();
-                    self.debug_tick_times.push(now);
-                    // Keep only the last ~60 ticks (about 1 second at 60fps).
-                    if let Some(cutoff) = now.checked_sub(Duration::from_secs(1)) {
-                        self.debug_tick_times.retain(|t| *t >= cutoff);
-                    }
+                    self.debug_stats.tick();
                 }
 
                 if self
@@ -1782,75 +1846,52 @@ impl TuiApp {
         }
     }
 
+    /// Render the debug overlay by writing cells directly to the buffer.
+    /// Zero heap allocations — all formatting uses a stack buffer.
     fn render_debug_overlay(&self, area: Rect, frame: &mut Frame) {
-        let panel_width: u16 = 40;
-        let panel_height: u16 = 12;
-        if area.width < panel_width + 2 || area.height < panel_height + 2 {
+        let panel_w: u16 = 40;
+        let panel_h: u16 = 12;
+        if area.width < panel_w + 2 || area.height < panel_h + 2 {
             return;
         }
 
-        let panel_area = Rect::new(
-            area.right().saturating_sub(panel_width + 1),
-            area.y + 1,
-            panel_width,
-            panel_height,
-        );
+        let x0 = area.right().saturating_sub(panel_w + 1);
+        let y0 = area.y + 1;
+        let inner_x = x0 + 1;
+        let inner_w = panel_w.saturating_sub(2);
 
-        // Draw bordered panel over the current view.
+        // Clear panel area and draw border directly.
         let block = Block::new()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .title(" Debug (F1) ")
             .style(theme::debug_border());
-        let inner = block.inner(panel_area);
-        // Clear the panel area so text underneath doesn't bleed through.
-        for y in panel_area.y..panel_area.bottom() {
-            for x in panel_area.x..panel_area.right() {
+        let panel_area = Rect::new(x0, y0, panel_w, panel_h);
+        for y in y0..y0.saturating_add(panel_h) {
+            for x in x0..x0.saturating_add(panel_w) {
                 frame.buffer.set(x, y, ftui::Cell::from_char(' '));
             }
         }
         block.render(panel_area, frame);
 
-        if inner.is_empty() {
-            return;
-        }
+        let mut row = y0 + 1;
+        let mut fmt = StackFmt::new();
+        let stats = &self.debug_stats;
 
-        let lines = self.build_debug_lines(frame);
+        // FPS
+        write_label(&mut frame.buffer, inner_x, row, "FPS: ", inner_w);
+        fmt.clear();
+        let _ = write!(fmt, "{}", stats.fps);
+        write_value(
+            &mut frame.buffer,
+            inner_x + 5,
+            row,
+            fmt.as_str(),
+            inner_w.saturating_sub(5),
+        );
+        row += 1;
 
-        let rows = Flex::vertical()
-            .constraints(
-                lines
-                    .iter()
-                    .map(|_| Constraint::Fixed(1))
-                    .collect::<Vec<_>>(),
-            )
-            .split(inner);
-
-        for (i, line) in lines.into_iter().enumerate() {
-            if i >= rows.len() {
-                break;
-            }
-            Paragraph::new(line).render(rows[i], frame);
-        }
-    }
-
-    fn build_debug_lines(&self, frame: &Frame) -> Vec<Line> {
-        let mut lines: Vec<Line> = Vec::new();
-
-        // FPS from our tick tracking.
-        let tick_count = self.debug_tick_times.len();
-        let fps = if tick_count > 1 {
-            // tick_count is at most ~60 (1 second of ticks), well within f64 precision.
-            f64::from(u32::try_from(tick_count - 1).unwrap_or(u32::MAX))
-        } else {
-            0.0
-        };
-        lines.push(Line::from_spans([
-            Span::styled("FPS: ", theme::debug_label()),
-            Span::styled(format!("{fps:.0}"), theme::debug_value()),
-        ]));
-
-        // View name.
+        // View
         let view_name = match self.view {
             ActiveView::NowPlaying => "Now Playing",
             ActiveView::Search => "Search",
@@ -1858,94 +1899,107 @@ impl TuiApp {
             ActiveView::Queue => "Queue",
             ActiveView::Library => "Library",
         };
-        lines.push(Line::from_spans([
-            Span::styled("View: ", theme::debug_label()),
-            Span::styled(view_name, theme::debug_value()),
-        ]));
+        write_label(&mut frame.buffer, inner_x, row, "View: ", inner_w);
+        write_value(
+            &mut frame.buffer,
+            inner_x + 6,
+            row,
+            view_name,
+            inner_w.saturating_sub(6),
+        );
+        row += 1;
 
-        // Degradation level from the frame.
+        // Degradation
         let deg = frame.degradation;
-        let deg_style = if deg.is_full() {
-            theme::debug_value()
+        write_label(&mut frame.buffer, inner_x, row, "Degradation: ", inner_w);
+        let deg_color = if deg.is_full() {
+            theme::DEBUG_VALUE
         } else {
-            theme::debug_warn()
+            theme::DEBUG_WARN
         };
-        lines.push(Line::from_spans([
-            Span::styled("Degradation: ", theme::debug_label()),
-            Span::styled(deg.as_str(), deg_style),
-        ]));
+        write_colored(
+            &mut frame.buffer,
+            inner_x + 13,
+            row,
+            deg.as_str(),
+            deg_color,
+            inner_w.saturating_sub(13),
+        );
+        row += 1;
 
-        // Budget snapshot from ftui's global telemetry.
-        build_budget_debug_lines(&mut lines);
+        row = render_debug_budget(&mut frame.buffer, &mut fmt, stats, inner_x, row, inner_w);
 
-        // Spectrum painter buffer size.
+        // Spectrum buffer size
         if let Ok(painter) = self.spectrum_painter.try_borrow() {
             let (pw, ph) = painter.size();
             if pw > 0 && ph > 0 {
-                lines.push(Line::from_spans([
-                    Span::styled("Spectrum: ", theme::debug_label()),
-                    Span::styled(format!("{pw}×{ph} sub-px"), theme::debug_value()),
-                ]));
+                fmt.clear();
+                let _ = write!(fmt, "Spectrum: {pw}x{ph} sub-px");
+                write_value(&mut frame.buffer, inner_x, row, fmt.as_str(), inner_w);
             }
         }
-
-        lines
     }
 }
 
-fn build_budget_debug_lines(lines: &mut Vec<Line>) {
-    let Some(snap) = ftui::runtime::budget_snapshot() else {
-        lines.push(Line::from(Span::styled(
-            "Budget: no data yet",
-            theme::debug_label(),
-        )));
-        return;
-    };
+/// Render budget stats into the debug overlay. Returns the next row.
+fn render_debug_budget(
+    buf: &mut ftui::Buffer,
+    fmt: &mut StackFmt,
+    stats: &DebugStats,
+    x: u16,
+    mut row: u16,
+    w: u16,
+) -> u16 {
+    if !stats.has_budget {
+        write_label(buf, x, row, "Budget: no data yet", w);
+        return row + 1;
+    }
 
-    let frame_ms = snap.frame_time_us / 1000.0;
-    let budget_ms = snap.budget_us / 1000.0;
+    let frame_ms = stats.frame_time_us / 1000.0;
+    let budget_ms = stats.budget_us / 1000.0;
     let over = frame_ms > budget_ms;
 
-    lines.push(Line::from_spans([
-        Span::styled("Frame: ", theme::debug_label()),
-        Span::styled(
-            format!("{frame_ms:.2}ms"),
-            if over {
-                theme::debug_warn()
-            } else {
-                theme::debug_value()
-            },
-        ),
-        Span::styled(format!(" / {budget_ms:.1}ms"), theme::debug_label()),
-    ]));
-
-    lines.push(Line::from_spans([
-        Span::styled("PID: ", theme::debug_label()),
-        Span::styled(format!("{:.3}", snap.pid_output), theme::debug_value()),
-        Span::styled("  E: ", theme::debug_label()),
-        Span::styled(format!("{:.2}", snap.e_value), theme::debug_value()),
-    ]));
-
-    let decision_str = snap.decision.as_str();
-    let decision_style = match snap.decision {
-        ftui::render::budget::BudgetDecision::Hold => theme::debug_value(),
-        _ => theme::debug_warn(),
+    write_label(buf, x, row, "Frame: ", w);
+    fmt.clear();
+    let _ = write!(fmt, "{frame_ms:.2}ms / {budget_ms:.1}ms");
+    let color = if over {
+        theme::DEBUG_WARN
+    } else {
+        theme::DEBUG_VALUE
     };
-    lines.push(Line::from_spans([
-        Span::styled("Decision: ", theme::debug_label()),
-        Span::styled(decision_str, decision_style),
-        Span::styled(
-            format!("  (frame #{})", snap.frame_idx),
-            theme::debug_label(),
-        ),
-    ]));
+    write_colored(buf, x + 7, row, fmt.as_str(), color, w.saturating_sub(7));
+    row += 1;
 
-    if snap.in_warmup {
-        lines.push(Line::from(Span::styled(
-            "  (e-process warming up)",
-            theme::debug_label(),
-        )));
+    fmt.clear();
+    let _ = write!(fmt, "PID: {:.3}  E: {:.2}", stats.pid_output, stats.e_value);
+    write_value(buf, x, row, fmt.as_str(), w);
+    row += 1;
+
+    let decision_str = stats.decision.as_str();
+    let decision_color = match stats.decision {
+        ftui::render::budget::BudgetDecision::Hold => theme::DEBUG_VALUE,
+        _ => theme::DEBUG_WARN,
+    };
+    write_label(buf, x, row, "Decision: ", w);
+    write_colored(
+        buf,
+        x + 10,
+        row,
+        decision_str,
+        decision_color,
+        w.saturating_sub(10),
+    );
+    row += 1;
+
+    if stats.in_warmup {
+        write_label(buf, x, row, "  (e-process warming up)", w);
+        row += 1;
     }
+
+    fmt.clear();
+    let _ = write!(fmt, "Frame #{}", stats.frame_idx);
+    write_label(buf, x, row, fmt.as_str(), w);
+    row + 1
 }
 
 fn library_view_label(view: &LibraryView) -> String {
@@ -2047,6 +2101,71 @@ fn f64_to_i32(val: f64, min: i32, max: i32) -> i32 {
 }
 
 /// Interpolate between the spectrum low and high colors.
+// Stack-allocated formatter for the debug overlay. 128 bytes is enough
+// for any single line we render (longest is ~50 chars).
+struct StackFmt {
+    buf: [u8; 128],
+    len: usize,
+}
+
+impl StackFmt {
+    fn new() -> Self {
+        Self {
+            buf: [0; 128],
+            len: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    fn as_str(&self) -> &str {
+        // All writes come from fmt::Display impls on numbers and &str,
+        // which always produce valid UTF-8.
+        std::str::from_utf8(&self.buf[..self.len]).unwrap_or("?")
+    }
+}
+
+impl std::fmt::Write for StackFmt {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        let avail = self.buf.len() - self.len;
+        let n = bytes.len().min(avail);
+        self.buf[self.len..self.len + n].copy_from_slice(&bytes[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
+/// Write a label string directly to the buffer in the debug label color.
+fn write_label(buf: &mut ftui::Buffer, x: u16, y: u16, text: &str, max_w: u16) {
+    write_colored(buf, x, y, text, theme::DEBUG_LABEL, max_w);
+}
+
+/// Write a value string directly to the buffer in the debug value color.
+fn write_value(buf: &mut ftui::Buffer, x: u16, y: u16, text: &str, max_w: u16) {
+    write_colored(buf, x, y, text, theme::DEBUG_VALUE, max_w);
+}
+
+/// Write a string directly into the cell buffer — no widget overhead.
+fn write_colored(
+    buf: &mut ftui::Buffer,
+    x: u16,
+    y: u16,
+    text: &str,
+    fg: ftui::PackedRgba,
+    max_w: u16,
+) {
+    for (i, ch) in text.chars().enumerate() {
+        let col = x.saturating_add(u16::try_from(i).unwrap_or(u16::MAX));
+        if i >= usize::from(max_w) {
+            break;
+        }
+        buf.set(col, y, ftui::Cell::from_char(ch).with_fg(fg));
+    }
+}
+
 fn spectrum_color(frac: f64) -> ftui::PackedRgba {
     let inv = 1.0 - frac;
     let red = (f64::from(theme::SPEC_LOW.r()) * inv + f64::from(theme::SPEC_HIGH.r()) * frac)
