@@ -40,6 +40,7 @@ sptui/
 │   ├── sp-server/          # Server library — socket listener, request dispatch
 │   ├── sp-protocol/        # Shared protocol — messages, events, serialization
 │   ├── sp-core/            # Shared types — track, album, artist, playlist models
+│   ├── sp-spectrum/        # Audio analysis — FFT, frequency binning, ring buffer
 │   └── sp-spotify/         # Spotify provider — librespot + rspotify, auth, playback
 ```
 
@@ -53,14 +54,17 @@ All provider-specific code (Spotify, future Plex/Jellyfin/local) lives in its ow
 Foundation (no internal deps):
   sp-core, sp-protocol
 
+Analysis:
+  sp-spectrum  → sp-core
+
 Domain (foundation deps only):
-  sp-spotify   → sp-core
+  sp-spotify   → sp-core, sp-spectrum
   sp-client    → sp-core, sp-protocol
   sp-server    → sp-core, sp-protocol
 
 Application:
   sp-tui       → sp-core, sp-client
-  sp-daemon    → sp-core, sp-server, sp-spotify
+  sp-daemon    → sp-core, sp-server, sp-spotify, sp-spectrum
   sp           → sp-core, sp-client, sp-tui, sp-daemon, sp-spotify
 ```
 

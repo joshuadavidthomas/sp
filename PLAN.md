@@ -450,6 +450,200 @@ Browse, search, and navigate the Spotify library from the TUI.
 - [ ] Library and playlists are browsable
 - [ ] Navigation between views is smooth
 
+## Phase 4.25: Real audio spectrum
+
+Replace the synthetic spectrum animation with real-time frequency analysis of the audio being played. The spectrum visualizer should reflect the actual music.
+
+### Architecture
+
+The TUI never imports provider crates. Spectrum data flows through the protocol layer as a provider-agnostic type:
+
+```
+librespot Player
+    │ writes AudioPacket::Samples(Vec<f64>) to Sink
+    ▼
+AnalysisSink (sp-spotify)
+    ├─ forwards samples to real OS sink (passthrough)
+    └─ copies last N samples into ring buffer
+        │
+        ▼
+    SpectrumAnalyzer (sp-spectrum)
+        │ FFT → magnitude bins → band grouping
+        ▼
+    SpectrumData { bands: [f32; 32] }
+        │ sent via channel
+        ▼
+    sp-daemon broadcasts Event::SpectrumUpdate
+        │ via Unix socket
+        ▼
+    sp-tui receives Msg::SpectrumUpdate → renders real bars
+```
+
+### Where each piece lives
+
+| Component | Crate | Rationale |
+|---|---|---|
+| `SpectrumData` type | **sp-core** | Shared domain type, provider-agnostic |
+| `Event::SpectrumUpdate` variant | **sp-protocol** | Wire format between daemon and client |
+| `SpectrumAnalyzer` (FFT + binning) | **sp-spectrum** (new) | Reusable analysis, no provider coupling — any future provider (Plex, local files) can feed it PCM samples |
+| `AnalysisSink` (wrapping Sink) | **sp-spotify** | Provider-specific — wraps librespot's `Sink` trait to tap the audio stream |
+| Spectrum broadcast loop | **sp-daemon** | Polls analyzer, broadcasts events to connected clients |
+| Spectrum consumption | **sp-tui** | Receives `SpectrumUpdate`, replaces synthetic animation |
+
+### Dependency layers (updated)
+
+```
+Foundation (no internal deps):
+  sp-core, sp-protocol
+
+Analysis:
+  sp-spectrum  → sp-core
+
+Domain (foundation deps only):
+  sp-spotify   → sp-core, sp-spectrum
+  sp-client    → sp-core, sp-protocol
+  sp-server    → sp-core, sp-protocol
+
+Application:
+  sp-tui       → sp-core, sp-client        (unchanged — no new deps)
+  sp-daemon    → sp-core, sp-server, sp-spotify, sp-spectrum
+  sp           → sp-core, sp-client, sp-tui, sp-daemon, sp-spotify
+```
+
+### New workspace dependencies
+
+| Crate | Use |
+|---|---|
+| `realfft` | Real-valued FFT (wraps rustfft, ~2× faster than complex FFT for real-valued audio input) |
+
+### 4.25.1 sp-core: SpectrumData type
+
+- [ ] `SpectrumData` struct — `bands: Vec<f32>`, normalized 0.0–1.0, logarithmically-spaced frequency bands
+- [ ] Serde derives for wire transport
+
+#### 4.25.1 Tests
+
+- [ ] Serde roundtrip for `SpectrumData`
+- [ ] Empty bands survives roundtrip
+
+### 4.25.2 sp-spectrum: FFT analysis crate
+
+New crate at `crates/sp-spectrum/`. Pure analysis logic, no provider coupling.
+
+Core type:
+```rust
+pub struct SpectrumAnalyzer {
+    fft: Arc<dyn RealToComplex<f64>>,
+    window: Vec<f64>,        // Hann window, pre-computed
+    scratch: Vec<Complex64>,
+    bands: usize,            // number of output bands (default 32)
+    sample_rate: u32,        // 44100 for Spotify
+}
+```
+
+FFT pipeline:
+1. Downmix interleaved stereo → mono: `(L + R) / 2`
+2. Apply Hann window (eliminates spectral leakage)
+3. Real FFT on 2048 samples → 1025 complex bins (0–22050 Hz)
+4. Magnitude: `sqrt(re² + im²)` per bin
+5. Log-frequency band grouping: map 1025 linear bins into 32 logarithmic bands (octave-based, more resolution in bass/mids — matches human hearing)
+6. dB scale + normalize: `20 * log10(magnitude)`, map to 0.0–1.0 with noise floor cutoff
+
+FFT size 2048 at 44100 Hz = ~46ms window → ~21 spectrum snapshots/sec. The TUI smooths between snapshots at 60fps.
+
+- [ ] `SpectrumAnalyzer::new(fft_size, bands, sample_rate)` — pre-computes Hann window, allocates FFT planner
+- [ ] `SpectrumAnalyzer::analyze(&mut self, samples: &[f64]) -> SpectrumData` — full pipeline
+- [ ] `RingBuffer` — fixed-capacity ring buffer for PCM samples, `push(samples: &[f64])` overwrites oldest, `read_window(&self, dest: &mut [f64])` copies latest N samples
+- [ ] Log-frequency band edges computed from sample rate and band count
+
+#### 4.25.2 Tests
+
+- [ ] Silence in → all bands near zero
+- [ ] Single sine wave (e.g., 440 Hz) → peak in the correct band, others low
+- [ ] Full-scale noise → energy distributed across all bands
+- [ ] Ring buffer: push more than capacity, read returns latest N samples
+- [ ] Ring buffer: partial fill returns zero-padded window
+- [ ] Band count configurable: 16 bands, 32 bands, 64 bands all produce correct-length output
+- [ ] Benchmark: `analyze()` on 2048 samples completes in <50µs
+
+### 4.25.3 sp-protocol: SpectrumUpdate event
+
+- [ ] Add `Event::SpectrumUpdate(SpectrumData)` variant
+- [ ] Serde roundtrip tests
+
+#### 4.25.3 Tests
+
+- [ ] `Event::SpectrumUpdate` serde roundtrip
+- [ ] Known JSON tag format matches `"SpectrumUpdate"`
+
+### 4.25.4 sp-spotify: AnalysisSink
+
+Wraps the real audio sink to tap PCM samples before they reach the OS audio backend.
+
+```rust
+pub struct AnalysisSink {
+    inner: Box<dyn Sink>,
+    ring: Arc<Mutex<RingBuffer>>,
+}
+
+impl Sink for AnalysisSink {
+    fn write(&mut self, packet: AudioPacket, converter: &mut Converter) -> SinkResult<()> {
+        if let Ok(samples) = packet.samples() {
+            self.ring.lock().unwrap().push(samples);
+        }
+        self.inner.write(packet, converter)
+    }
+}
+```
+
+- [ ] `AnalysisSink` struct — wraps `Box<dyn Sink>` + `Arc<Mutex<RingBuffer>>`
+- [ ] `Sink::write` implementation — copy samples to ring buffer, then passthrough to inner sink
+- [ ] `Sink::start` / `Sink::stop` — delegate to inner sink
+- [ ] Wire into `SpotifyProvider::init_runtime` — wrap the `sink_builder` closure to produce `AnalysisSink`
+- [ ] Expose `Arc<Mutex<RingBuffer>>` handle for the daemon to poll
+
+#### 4.25.4 Tests
+
+- [ ] `AnalysisSink::write` forwards packets to inner sink unchanged
+- [ ] Ring buffer receives samples after write
+- [ ] `start`/`stop` delegated to inner sink
+
+### 4.25.5 sp-daemon: Spectrum broadcast
+
+- [ ] Spawn a dedicated spectrum analysis task (~30Hz poll rate)
+- [ ] Task reads latest window from ring buffer, runs `SpectrumAnalyzer::analyze()`
+- [ ] Broadcasts `Event::SpectrumUpdate` to all connected clients
+- [ ] Task shuts down cleanly on daemon shutdown
+- [ ] Skip broadcast when ring buffer is empty (no audio playing)
+
+#### 4.25.5 Tests
+
+- [ ] Spectrum task produces events when ring buffer has data
+- [ ] Spectrum task is silent when ring buffer is empty
+- [ ] Task shuts down on cancellation signal
+
+### 4.25.6 sp-tui: Real spectrum consumption
+
+- [ ] Add `Msg::SpectrumUpdate(SpectrumData)` variant
+- [ ] Forward `Event::SpectrumUpdate` in `DaemonEventSub`
+- [ ] Replace synthetic `update_spectrum()` — store received band values, interpolate with attack/decay envelope toward target (keeps 60fps smoothness from 21Hz data)
+- [ ] Fallback: decay to zero when no spectrum data arrives (paused, disconnected, daemon without spectrum support)
+- [ ] Remove synthetic sine wave generation
+
+#### 4.25.6 Tests
+
+- [ ] `Msg::SpectrumUpdate` updates stored spectrum bands
+- [ ] Attack/decay smoothing interpolates toward target values
+- [ ] Spectrum decays to zero when no updates arrive
+
+### 4.25.7 Verify
+
+- [ ] Spectrum bars move in response to actual audio (bass hits → low bands spike)
+- [ ] Smooth animation at 60fps despite 21Hz data rate
+- [ ] No audible latency or glitches from the analysis tap
+- [ ] Spectrum decays when paused, resumes when playing
+- [ ] `cargo bench` confirms `analyze()` stays under 50µs
+
 ## Phase 4.5: TUI polish
 
 Take the TUI from functional prototype to something you'd actually want to look at. Push ftui and ftui-extras to their full potential.
