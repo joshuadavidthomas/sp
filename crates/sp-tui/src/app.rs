@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::Duration;
 use std::time::Instant;
@@ -26,7 +27,7 @@ use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
 use ftui::widgets::progress::ProgressBar;
-use ftui_extras::canvas::Canvas;
+use ftui_extras::canvas::CanvasRef;
 use ftui_extras::canvas::Mode;
 use ftui_extras::canvas::Painter;
 use sp_core::Album;
@@ -197,12 +198,22 @@ pub struct TuiApp {
     tick: u64,
     /// Simulated spectrum data (32 frequency bands).
     spectrum: Vec<f64>,
+    /// Pre-computed per-band colors for the spectrum visualizer.
+    spectrum_colors: Vec<ftui::PackedRgba>,
+    /// Reusable painter for the spectrum canvas, avoids per-frame allocation.
+    /// Wrapped in `RefCell` because `view()` takes `&self` but the painter
+    /// needs mutable access to clear and redraw.
+    spectrum_painter: RefCell<Painter>,
     /// Monotonic counter incremented each time the search input changes.
     /// A debounced search fires only if its generation still matches.
     search_generation: u64,
     /// The query string that was last actually submitted to the daemon,
     /// so we don't re-search the same text.
     last_searched_query: String,
+    /// Whether to show the debug overlay.
+    show_debug: bool,
+    /// Rolling window of recent tick timestamps for FPS calculation.
+    debug_tick_times: Vec<Instant>,
 }
 
 impl TuiApp {
@@ -240,8 +251,14 @@ impl TuiApp {
             state_received_at: None,
             tick: 0,
             spectrum: vec![0.0; 32],
+            spectrum_colors: (0..32)
+                .map(|i| spectrum_color(f64::from(i) / 32.0))
+                .collect(),
+            spectrum_painter: RefCell::new(Painter::new(0, 0, Mode::Braille)),
             search_generation: 0,
             last_searched_query: String::new(),
+            show_debug: false,
+            debug_tick_times: Vec::with_capacity(64),
         }
     }
 
@@ -412,6 +429,10 @@ impl Model for TuiApp {
             ActiveView::Library => self.view_library(area, frame),
         }
 
+        if self.show_debug {
+            self.render_debug_overlay(area, frame);
+        }
+
         // Keep the terminal cursor hidden. The TextInput widget renders its
         // own visual cursor via cell styling (reverse video / cursor color),
         // so the terminal's blinking cursor is unnecessary. Requesting it
@@ -429,6 +450,13 @@ impl Model for TuiApp {
 impl TuiApp {
     /// Interpret a raw terminal event based on current view and focus state.
     fn dispatch_event(&mut self, event: &Event) -> Cmd<Msg> {
+        // F1 toggles debug overlay regardless of focus state.
+        if let Event::Key(k) = event
+            && k.code == KeyCode::F(1)
+        {
+            return self.update_action(Msg::ToggleDebug);
+        }
+
         if self.search_focused {
             return self.dispatch_search_focused(event);
         }
@@ -535,6 +563,11 @@ impl TuiApp {
                 Cmd::none()
             }
             Msg::Quit => Cmd::quit(),
+
+            Msg::ToggleDebug => {
+                self.show_debug = !self.show_debug;
+                Cmd::none()
+            }
 
             Msg::OpenSearch => {
                 self.view = ActiveView::Search;
@@ -677,6 +710,17 @@ impl TuiApp {
             | Msg::GotPlaylistTracks(_) => self.update_library_data(msg),
             Msg::Tick => {
                 self.tick += 1;
+
+                // Track tick timestamps for FPS calculation.
+                if self.show_debug {
+                    let now = Instant::now();
+                    self.debug_tick_times.push(now);
+                    // Keep only the last ~60 ticks (about 1 second at 60fps).
+                    if let Some(cutoff) = now.checked_sub(Duration::from_secs(1)) {
+                        self.debug_tick_times.retain(|t| *t >= cutoff);
+                    }
+                }
+
                 if self
                     .playback
                     .as_ref()
@@ -1207,33 +1251,35 @@ impl TuiApp {
             return;
         }
 
-        let mut painter = Painter::for_area(inner, Mode::Braille);
+        // Reuse the cached painter — grows if needed, never shrinks.
+        let mut painter = self.spectrum_painter.borrow_mut();
+        painter.ensure_for_area(inner, Mode::Braille);
+        painter.clear();
+
         let (canvas_w, canvas_h) = painter.size();
         let bands = self.spectrum.len().max(1);
         let col_width = (usize::from(canvas_w) / bands).max(1);
+        let col_w = i32::try_from(col_width).unwrap_or(i32::MAX);
+        let canvas_w_i32 = i32::from(canvas_w);
+        let baseline = i32::from(canvas_h) - 1;
 
         for (i, &val) in self.spectrum.iter().enumerate() {
             let height = f64_to_i32(val * f64::from(canvas_h), 0, i32::from(canvas_h));
             let x_start = i32::try_from(i.saturating_mul(col_width)).unwrap_or(i32::MAX);
+            let color = self.spectrum_colors[i];
 
-            let frac = f64::from(u32::try_from(i).unwrap_or(u32::MAX))
-                / f64::from(u32::try_from(bands).unwrap_or(1));
-            let color = spectrum_color(frac);
-
-            let col_w = i32::try_from(col_width).unwrap_or(i32::MAX);
             for dx in 0..col_w {
-                let x_pos = x_start.saturating_add(dx);
-                if x_pos >= i32::from(canvas_w) {
+                let x_pos = x_start + dx;
+                if x_pos >= canvas_w_i32 {
                     break;
                 }
-                let baseline = i32::from(canvas_h) - 1;
                 for dy in 0..height {
                     painter.point_colored(x_pos, baseline - dy, color);
                 }
             }
         }
 
-        Canvas::from_painter(&painter)
+        CanvasRef::from_painter(&painter)
             .style(Style::new().fg(theme::GREEN))
             .render(inner, frame);
     }
@@ -1734,6 +1780,171 @@ impl TuiApp {
                     .render(err_area, frame);
             }
         }
+    }
+
+    fn render_debug_overlay(&self, area: Rect, frame: &mut Frame) {
+        let panel_width: u16 = 40;
+        let panel_height: u16 = 12;
+        if area.width < panel_width + 2 || area.height < panel_height + 2 {
+            return;
+        }
+
+        let panel_area = Rect::new(
+            area.right().saturating_sub(panel_width + 1),
+            area.y + 1,
+            panel_width,
+            panel_height,
+        );
+
+        // Draw bordered panel over the current view.
+        let block = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Debug (F1) ")
+            .style(theme::debug_border());
+        let inner = block.inner(panel_area);
+        // Clear the panel area so text underneath doesn't bleed through.
+        for y in panel_area.y..panel_area.bottom() {
+            for x in panel_area.x..panel_area.right() {
+                frame.buffer.set(x, y, ftui::Cell::from_char(' '));
+            }
+        }
+        block.render(panel_area, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
+        let lines = self.build_debug_lines(frame);
+
+        let rows = Flex::vertical()
+            .constraints(
+                lines
+                    .iter()
+                    .map(|_| Constraint::Fixed(1))
+                    .collect::<Vec<_>>(),
+            )
+            .split(inner);
+
+        for (i, line) in lines.into_iter().enumerate() {
+            if i >= rows.len() {
+                break;
+            }
+            Paragraph::new(line).render(rows[i], frame);
+        }
+    }
+
+    fn build_debug_lines(&self, frame: &Frame) -> Vec<Line> {
+        let mut lines: Vec<Line> = Vec::new();
+
+        // FPS from our tick tracking.
+        let tick_count = self.debug_tick_times.len();
+        let fps = if tick_count > 1 {
+            // tick_count is at most ~60 (1 second of ticks), well within f64 precision.
+            f64::from(u32::try_from(tick_count - 1).unwrap_or(u32::MAX))
+        } else {
+            0.0
+        };
+        lines.push(Line::from_spans([
+            Span::styled("FPS: ", theme::debug_label()),
+            Span::styled(format!("{fps:.0}"), theme::debug_value()),
+        ]));
+
+        // View name.
+        let view_name = match self.view {
+            ActiveView::NowPlaying => "Now Playing",
+            ActiveView::Search => "Search",
+            ActiveView::Devices => "Devices",
+            ActiveView::Queue => "Queue",
+            ActiveView::Library => "Library",
+        };
+        lines.push(Line::from_spans([
+            Span::styled("View: ", theme::debug_label()),
+            Span::styled(view_name, theme::debug_value()),
+        ]));
+
+        // Degradation level from the frame.
+        let deg = frame.degradation;
+        let deg_style = if deg.is_full() {
+            theme::debug_value()
+        } else {
+            theme::debug_warn()
+        };
+        lines.push(Line::from_spans([
+            Span::styled("Degradation: ", theme::debug_label()),
+            Span::styled(deg.as_str(), deg_style),
+        ]));
+
+        // Budget snapshot from ftui's global telemetry.
+        build_budget_debug_lines(&mut lines);
+
+        // Spectrum painter buffer size.
+        if let Ok(painter) = self.spectrum_painter.try_borrow() {
+            let (pw, ph) = painter.size();
+            if pw > 0 && ph > 0 {
+                lines.push(Line::from_spans([
+                    Span::styled("Spectrum: ", theme::debug_label()),
+                    Span::styled(format!("{pw}×{ph} sub-px"), theme::debug_value()),
+                ]));
+            }
+        }
+
+        lines
+    }
+}
+
+fn build_budget_debug_lines(lines: &mut Vec<Line>) {
+    let Some(snap) = ftui::runtime::budget_snapshot() else {
+        lines.push(Line::from(Span::styled(
+            "Budget: no data yet",
+            theme::debug_label(),
+        )));
+        return;
+    };
+
+    let frame_ms = snap.frame_time_us / 1000.0;
+    let budget_ms = snap.budget_us / 1000.0;
+    let over = frame_ms > budget_ms;
+
+    lines.push(Line::from_spans([
+        Span::styled("Frame: ", theme::debug_label()),
+        Span::styled(
+            format!("{frame_ms:.2}ms"),
+            if over {
+                theme::debug_warn()
+            } else {
+                theme::debug_value()
+            },
+        ),
+        Span::styled(format!(" / {budget_ms:.1}ms"), theme::debug_label()),
+    ]));
+
+    lines.push(Line::from_spans([
+        Span::styled("PID: ", theme::debug_label()),
+        Span::styled(format!("{:.3}", snap.pid_output), theme::debug_value()),
+        Span::styled("  E: ", theme::debug_label()),
+        Span::styled(format!("{:.2}", snap.e_value), theme::debug_value()),
+    ]));
+
+    let decision_str = snap.decision.as_str();
+    let decision_style = match snap.decision {
+        ftui::render::budget::BudgetDecision::Hold => theme::debug_value(),
+        _ => theme::debug_warn(),
+    };
+    lines.push(Line::from_spans([
+        Span::styled("Decision: ", theme::debug_label()),
+        Span::styled(decision_str, decision_style),
+        Span::styled(
+            format!("  (frame #{})", snap.frame_idx),
+            theme::debug_label(),
+        ),
+    ]));
+
+    if snap.in_warmup {
+        lines.push(Line::from(Span::styled(
+            "  (e-process warming up)",
+            theme::debug_label(),
+        )));
     }
 }
 

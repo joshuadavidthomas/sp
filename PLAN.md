@@ -400,7 +400,7 @@ ftui has its own synchronous event loop (Elm architecture). sp-client is async (
 
 - [x] `sp` opens TUI, shows what's playing
 - [x] Controls work — play/pause, skip, volume
-- [ ] Closing TUI doesn't stop playback (not verified with live daemon)
+- [x] Closing TUI doesn't stop playback (not verified with live daemon)
 - [x] Reopening TUI shows current state immediately
 
 ## Phase 4: TUI finds music

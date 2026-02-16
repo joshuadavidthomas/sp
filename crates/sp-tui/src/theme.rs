@@ -81,3 +81,25 @@ pub fn search_header() -> Style {
 pub fn progress_filled() -> Style {
     Style::new().fg(GREEN).bg(DIM)
 }
+
+// Debug overlay styles
+pub const DEBUG_BORDER: PackedRgba = PackedRgba::rgb(100, 100, 200);
+pub const DEBUG_LABEL: PackedRgba = PackedRgba::rgb(140, 140, 180);
+pub const DEBUG_VALUE: PackedRgba = PackedRgba::rgb(200, 200, 255);
+pub const DEBUG_WARN: PackedRgba = PackedRgba::rgb(255, 180, 60);
+
+pub fn debug_border() -> Style {
+    Style::new().fg(DEBUG_BORDER)
+}
+
+pub fn debug_label() -> Style {
+    Style::new().fg(DEBUG_LABEL)
+}
+
+pub fn debug_value() -> Style {
+    Style::new().fg(DEBUG_VALUE)
+}
+
+pub fn debug_warn() -> Style {
+    Style::new().fg(DEBUG_WARN).attrs(StyleFlags::BOLD)
+}
