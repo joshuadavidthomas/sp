@@ -26,6 +26,7 @@ pub use crate::app::ActiveView;
 pub use crate::app::TuiApp;
 pub use crate::error::TuiError;
 pub use crate::msg::Msg;
+pub use crate::theme::Theme;
 
 /// Default UI height in inline mode (rows).
 pub const DEFAULT_INLINE_HEIGHT: u16 = 3;

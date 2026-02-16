@@ -192,10 +192,7 @@ impl Proto {
         }
 
         let cols = Flex::horizontal()
-            .constraints([
-                Constraint::Percentage(40.0),
-                Constraint::Percentage(60.0),
-            ])
+            .constraints([Constraint::Percentage(40.0), Constraint::Percentage(60.0)])
             .split(area);
 
         // Left: album art with cover scaling

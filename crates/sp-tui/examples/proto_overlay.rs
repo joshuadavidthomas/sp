@@ -46,7 +46,6 @@ use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
 use ftui::widgets::progress::ProgressBar;
 
-
 // Colors
 const GREEN: PackedRgba = PackedRgba::rgb(30, 215, 96);
 const WHITE: PackedRgba = PackedRgba::rgb(255, 255, 255);
@@ -172,7 +171,8 @@ impl Model for Proto {
         match msg {
             Msg::Tick => {
                 self.tick += 1;
-                self.toasts.retain(|t| t.created.elapsed() < Duration::from_secs(4));
+                self.toasts
+                    .retain(|t| t.created.elapsed() < Duration::from_secs(4));
             }
             Msg::Key(key) => return self.handle_key(key),
             Msg::Ignored => {}
@@ -222,7 +222,9 @@ impl Proto {
                 KeyCode::Char('k') | KeyCode::Up => {
                     self.list_prev(&mut self.search_list_state.clone());
                 }
-                KeyCode::Backspace => { self.search_query.pop(); }
+                KeyCode::Backspace => {
+                    self.search_query.pop();
+                }
                 KeyCode::Char(c) => self.search_query.push(c),
                 _ => {}
             },
@@ -250,10 +252,26 @@ impl Proto {
                     self.device_list_state.select(Some(0));
                 }
                 KeyCode::Char('v') => self.add_toast("Volume", "Set to 75%", ToastLevel::Info),
-                KeyCode::Char('s') => self.add_toast("Shuffle", "Playback shuffle has been enabled for the current queue", ToastLevel::Success),
-                KeyCode::Char('t') => self.add_toast("Transfer", "Playback transferred to Living Room Speaker", ToastLevel::Info),
-                KeyCode::Char('w') => self.add_toast("No Device", "Could not find an active playback device on your account", ToastLevel::Warning),
-                KeyCode::Char('e') => self.add_toast("Connection Lost", "The connection to Spotify was interrupted. Retrying in 5s...", ToastLevel::Danger),
+                KeyCode::Char('s') => self.add_toast(
+                    "Shuffle",
+                    "Playback shuffle has been enabled for the current queue",
+                    ToastLevel::Success,
+                ),
+                KeyCode::Char('t') => self.add_toast(
+                    "Transfer",
+                    "Playback transferred to Living Room Speaker",
+                    ToastLevel::Info,
+                ),
+                KeyCode::Char('w') => self.add_toast(
+                    "No Device",
+                    "Could not find an active playback device on your account",
+                    ToastLevel::Warning,
+                ),
+                KeyCode::Char('e') => self.add_toast(
+                    "Connection Lost",
+                    "The connection to Spotify was interrupted. Retrying in 5s...",
+                    ToastLevel::Danger,
+                ),
                 _ => {}
             },
         }
@@ -540,12 +558,13 @@ impl Proto {
             let title_line = Line::from_spans(vec![
                 Span::styled(prefix, Style::new().fg(accent_fg).attrs(StyleFlags::BOLD)),
                 Span::styled(" ", Style::new()),
-                Span::styled(active_toast.title.as_str(), Style::new().fg(fg).attrs(StyleFlags::BOLD)),
+                Span::styled(
+                    active_toast.title.as_str(),
+                    Style::new().fg(fg).attrs(StyleFlags::BOLD),
+                ),
             ]);
-            Paragraph::new(title_line).render(
-                Rect::new(content_x, content_y, content_w as u16, 1),
-                frame,
-            );
+            Paragraph::new(title_line)
+                .render(Rect::new(content_x, content_y, content_w as u16, 1), frame);
 
             // Wrapped body lines
             for (i, line) in wrapped.iter().enumerate() {

@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use ftui::Cmd;
 use ftui::Event;
+use ftui::KeyCode;
 use ftui::Model;
 use ftui::core::geometry::Rect;
 use ftui::render::cell::Cell;
@@ -31,8 +32,6 @@ use ftui::text::Line;
 use ftui::text::Span;
 use ftui::widgets::Widget;
 use ftui::widgets::paragraph::Paragraph;
-
-use ftui::KeyCode;
 
 const GREEN: PackedRgba = PackedRgba::rgb(30, 215, 96);
 const WHITE: PackedRgba = PackedRgba::rgb(255, 255, 255);
@@ -201,14 +200,17 @@ impl Model for Proto {
 
 impl Proto {
     // View 1: Big block-character text
-    fn view_big_text( area: Rect, frame: &mut Frame) {
+    fn view_big_text(area: Rect, frame: &mut Frame) {
         let pad = 4_u16;
         let mut y = pad;
 
         // Title label
         Paragraph::new("Block-character big text (3x5 glyphs, half-block rendering)")
             .style(Style::new().fg(MUTED))
-            .render(Rect::new(pad, y, area.width.saturating_sub(pad * 2), 1), frame);
+            .render(
+                Rect::new(pad, y, area.width.saturating_sub(pad * 2), 1),
+                frame,
+            );
         y += 2;
 
         // Track name — BIG
@@ -222,7 +224,10 @@ impl Proto {
             "Queen",
             Style::new().fg(SECONDARY).attrs(StyleFlags::BOLD),
         )))
-        .render(Rect::new(pad, y, area.width.saturating_sub(pad * 2), 1), frame);
+        .render(
+            Rect::new(pad, y, area.width.saturating_sub(pad * 2), 1),
+            frame,
+        );
         y += 1;
 
         // Album — dim italic
@@ -230,7 +235,10 @@ impl Proto {
             "A Night at the Opera",
             Style::new().fg(MUTED).attrs(StyleFlags::ITALIC),
         )))
-        .render(Rect::new(pad, y, area.width.saturating_sub(pad * 2), 1), frame);
+        .render(
+            Rect::new(pad, y, area.width.saturating_sub(pad * 2), 1),
+            frame,
+        );
         y += 3;
 
         // Big text in accent color
@@ -242,7 +250,7 @@ impl Proto {
     }
 
     // View 2: Color-as-weight hierarchy
-    fn view_hierarchy( area: Rect, frame: &mut Frame) {
+    fn view_hierarchy(area: Rect, frame: &mut Frame) {
         let pad = 4_u16;
         let mut y = pad;
         let w = area.width.saturating_sub(pad * 2);
@@ -254,7 +262,12 @@ impl Proto {
 
         let levels: &[(&str, &str, PackedRgba, StyleFlags)] = &[
             ("fg_primary", "Bohemian Rhapsody", WHITE, StyleFlags::BOLD),
-            ("fg_bright", "A Night at the Opera", BRIGHT, StyleFlags::NONE),
+            (
+                "fg_bright",
+                "A Night at the Opera",
+                BRIGHT,
+                StyleFlags::NONE,
+            ),
             ("fg_secondary", "Queen", SECONDARY, StyleFlags::NONE),
             ("fg_muted", "1975 · 5:55", MUTED, StyleFlags::NONE),
             ("fg_dim", "Added 3 days ago", DIM, StyleFlags::NONE),
@@ -264,11 +277,8 @@ impl Proto {
 
         for (label, example, color, attrs) in levels {
             // Label on left
-            Paragraph::new(Line::from(Span::styled(
-                *label,
-                Style::new().fg(DIM),
-            )))
-            .render(Rect::new(pad, y, 16, 1), frame);
+            Paragraph::new(Line::from(Span::styled(*label, Style::new().fg(DIM))))
+                .render(Rect::new(pad, y, 16, 1), frame);
 
             // Example text
             Paragraph::new(Line::from(Span::styled(
@@ -289,29 +299,47 @@ impl Proto {
         y += 2;
 
         // Tight
-        Paragraph::new(Line::from(Span::styled("Tight: no breathing room", Style::new().fg(WHITE))))
-            .render(Rect::new(pad, y, w, 1), frame);
+        Paragraph::new(Line::from(Span::styled(
+            "Tight: no breathing room",
+            Style::new().fg(WHITE),
+        )))
+        .render(Rect::new(pad, y, w, 1), frame);
         y += 1;
-        Paragraph::new(Line::from(Span::styled("every line stacked", Style::new().fg(SECONDARY))))
-            .render(Rect::new(pad, y, w, 1), frame);
+        Paragraph::new(Line::from(Span::styled(
+            "every line stacked",
+            Style::new().fg(SECONDARY),
+        )))
+        .render(Rect::new(pad, y, w, 1), frame);
         y += 1;
-        Paragraph::new(Line::from(Span::styled("feels like a log file", Style::new().fg(MUTED))))
-            .render(Rect::new(pad, y, w, 1), frame);
+        Paragraph::new(Line::from(Span::styled(
+            "feels like a log file",
+            Style::new().fg(MUTED),
+        )))
+        .render(Rect::new(pad, y, w, 1), frame);
         y += 3;
 
         // Spacious
-        Paragraph::new(Line::from(Span::styled("Spacious: room to breathe", Style::new().fg(WHITE).attrs(StyleFlags::BOLD))))
-            .render(Rect::new(pad + 4, y, w.saturating_sub(4), 1), frame);
+        Paragraph::new(Line::from(Span::styled(
+            "Spacious: room to breathe",
+            Style::new().fg(WHITE).attrs(StyleFlags::BOLD),
+        )))
+        .render(Rect::new(pad + 4, y, w.saturating_sub(4), 1), frame);
         y += 3;
-        Paragraph::new(Line::from(Span::styled("generous gaps between elements", Style::new().fg(SECONDARY))))
-            .render(Rect::new(pad + 4, y, w.saturating_sub(4), 1), frame);
+        Paragraph::new(Line::from(Span::styled(
+            "generous gaps between elements",
+            Style::new().fg(SECONDARY),
+        )))
+        .render(Rect::new(pad + 4, y, w.saturating_sub(4), 1), frame);
         y += 3;
-        Paragraph::new(Line::from(Span::styled("feels intentional, designed", Style::new().fg(MUTED))))
-            .render(Rect::new(pad + 4, y, w.saturating_sub(4), 1), frame);
+        Paragraph::new(Line::from(Span::styled(
+            "feels intentional, designed",
+            Style::new().fg(MUTED),
+        )))
+        .render(Rect::new(pad + 4, y, w.saturating_sub(4), 1), frame);
     }
 
     // View 3: All ANSI text attributes
-    fn view_attributes( area: Rect, frame: &mut Frame) {
+    fn view_attributes(area: Rect, frame: &mut Frame) {
         let pad = 4_u16;
         let mut y = pad;
         let w = area.width.saturating_sub(pad * 2);
@@ -325,10 +353,16 @@ impl Proto {
             ("Normal text — baseline", StyleFlags::NONE),
             ("Bold text — heavier weight", StyleFlags::BOLD),
             ("Italic text — emphasis, album names", StyleFlags::ITALIC),
-            ("Bold + Italic — strong emphasis", StyleFlags::BOLD.union(StyleFlags::ITALIC)),
+            (
+                "Bold + Italic — strong emphasis",
+                StyleFlags::BOLD.union(StyleFlags::ITALIC),
+            ),
             ("Dim text — de-emphasized, timestamps", StyleFlags::DIM),
             ("Underline — links, interactive", StyleFlags::UNDERLINE),
-            ("Strikethrough — unavailable tracks", StyleFlags::STRIKETHROUGH),
+            (
+                "Strikethrough — unavailable tracks",
+                StyleFlags::STRIKETHROUGH,
+            ),
         ];
 
         for (text, flags) in attrs {
@@ -350,20 +384,35 @@ impl Proto {
 
         let combos: Vec<Line> = vec![
             Line::from_spans(vec![
-                Span::styled("Bohemian Rhapsody", Style::new().fg(WHITE).attrs(StyleFlags::BOLD)),
+                Span::styled(
+                    "Bohemian Rhapsody",
+                    Style::new().fg(WHITE).attrs(StyleFlags::BOLD),
+                ),
                 Span::styled("  ·  ", Style::new().fg(DIM)),
                 Span::styled("Queen", Style::new().fg(SECONDARY)),
                 Span::styled("  ·  ", Style::new().fg(DIM)),
-                Span::styled("A Night at the Opera", Style::new().fg(MUTED).attrs(StyleFlags::ITALIC)),
+                Span::styled(
+                    "A Night at the Opera",
+                    Style::new().fg(MUTED).attrs(StyleFlags::ITALIC),
+                ),
             ]),
             Line::from_spans(vec![
                 Span::styled("▶ ", Style::new().fg(GREEN)),
-                Span::styled("Now Playing", Style::new().fg(GREEN).attrs(StyleFlags::BOLD)),
+                Span::styled(
+                    "Now Playing",
+                    Style::new().fg(GREEN).attrs(StyleFlags::BOLD),
+                ),
                 Span::styled("  3:24 / 5:55", Style::new().fg(MUTED)),
             ]),
             Line::from_spans(vec![
-                Span::styled("Track Unavailable", Style::new().fg(MUTED).attrs(StyleFlags::STRIKETHROUGH)),
-                Span::styled("  (not in your region)", Style::new().fg(DIM).attrs(StyleFlags::ITALIC)),
+                Span::styled(
+                    "Track Unavailable",
+                    Style::new().fg(MUTED).attrs(StyleFlags::STRIKETHROUGH),
+                ),
+                Span::styled(
+                    "  (not in your region)",
+                    Style::new().fg(DIM).attrs(StyleFlags::ITALIC),
+                ),
             ]),
         ];
 
@@ -374,7 +423,7 @@ impl Proto {
     }
 
     // View 4: Combined — big title + hierarchy underneath
-    fn view_combined( area: Rect, frame: &mut Frame) {
+    fn view_combined(area: Rect, frame: &mut Frame) {
         let pad = 6_u16;
         let mut y = 3_u16;
         let w = area.width.saturating_sub(pad * 2);
@@ -414,22 +463,28 @@ impl Proto {
         // Filled portion
         let filled = (bar_w as f64 * 0.45) as u16;
         for x in pad..pad + filled {
-            frame.buffer.set(x, y, Cell::from_char('━').with_fg(GREEN).with_bg(DEEP_BG));
+            frame
+                .buffer
+                .set(x, y, Cell::from_char('━').with_fg(GREEN).with_bg(DEEP_BG));
         }
         // Empty portion
         for x in pad + filled..pad + bar_w {
-            frame.buffer.set(x, y, Cell::from_char('━').with_fg(DIM).with_bg(DEEP_BG));
+            frame
+                .buffer
+                .set(x, y, Cell::from_char('━').with_fg(DIM).with_bg(DEEP_BG));
         }
         // Knob
         if filled > 0 && filled < bar_w {
-            frame.buffer.set(pad + filled, y, Cell::from_char('●').with_fg(WHITE).with_bg(DEEP_BG));
+            frame.buffer.set(
+                pad + filled,
+                y,
+                Cell::from_char('●').with_fg(WHITE).with_bg(DEEP_BG),
+            );
         }
         y += 1;
 
         // Time labels
-        let time_line = Line::from_spans(vec![
-            Span::styled("3:07", Style::new().fg(MUTED)),
-        ]);
+        let time_line = Line::from_spans(vec![Span::styled("3:07", Style::new().fg(MUTED))]);
         Paragraph::new(time_line).render(Rect::new(pad, y, 10, 1), frame);
 
         let end_time = "6:54";

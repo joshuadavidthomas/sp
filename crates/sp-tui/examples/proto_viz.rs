@@ -143,13 +143,12 @@ impl Proto {
             // derived from its index — no spatial correlation between neighbors.
             // Use prime-ish multipliers so bars don't sync up.
             let seed = i as f64;
-            let target = (
-                (t * (1.7 + seed * 0.13)).sin() * 0.3
+            let target = ((t * (1.7 + seed * 0.13)).sin() * 0.3
                 + (t * (2.3 + seed * 0.07)).sin() * 0.25
                 + (t * (3.1 + seed * 0.19)).cos() * 0.2
                 + (t * (0.9 + seed * 0.11)).sin() * 0.15
-                + 0.4
-            ).clamp(0.0, 1.0);
+                + 0.4)
+                .clamp(0.0, 1.0);
 
             // Smooth: rise fast, decay slow
             if target > *h {
@@ -174,7 +173,8 @@ impl Proto {
         let bar_area_h = area.height.saturating_sub(y + 4);
         let num_bars = self.bar_heights.len().min(32);
         let bar_gap = 1_u16; // gap between bars
-        let bar_w = ((w as usize).saturating_sub(num_bars.saturating_sub(1) * bar_gap as usize)) / num_bars;
+        let bar_w =
+            ((w as usize).saturating_sub(num_bars.saturating_sub(1) * bar_gap as usize)) / num_bars;
         let bar_w = (bar_w as u16).max(1);
 
         for i in 0..num_bars {
@@ -242,8 +242,12 @@ impl Proto {
 
             if dy < dots_h {
                 dots[dy][dx] = true;
-                if dy > 0 { dots[dy - 1][dx] = true; }
-                if dy + 1 < dots_h { dots[dy + 1][dx] = true; }
+                if dy > 0 {
+                    dots[dy - 1][dx] = true;
+                }
+                if dy + 1 < dots_h {
+                    dots[dy + 1][dx] = true;
+                }
             }
         }
 
@@ -345,13 +349,21 @@ impl Proto {
 
         let bar_x = time_x + 6;
         for bx in bar_x..bar_x + filled {
-            frame.buffer.set(bx, y, Cell::from_char('━').with_fg(GREEN).with_bg(DEEP_BG));
+            frame
+                .buffer
+                .set(bx, y, Cell::from_char('━').with_fg(GREEN).with_bg(DEEP_BG));
         }
         for bx in bar_x + filled..bar_x + bar_w {
-            frame.buffer.set(bx, y, Cell::from_char('━').with_fg(DIM).with_bg(DEEP_BG));
+            frame
+                .buffer
+                .set(bx, y, Cell::from_char('━').with_fg(DIM).with_bg(DEEP_BG));
         }
         if filled > 0 && filled < bar_w {
-            frame.buffer.set(bar_x + filled, y, Cell::from_char('●').with_fg(WHITE).with_bg(DEEP_BG));
+            frame.buffer.set(
+                bar_x + filled,
+                y,
+                Cell::from_char('●').with_fg(WHITE).with_bg(DEEP_BG),
+            );
         }
 
         let total_x = bar_x + bar_w + 1;
@@ -382,7 +394,9 @@ impl Proto {
 
     // Shared: render standing waveform
     fn render_waveform(&self, x: u16, y: u16, w: u16, h: u16, frame: &mut Frame) {
-        if h < 2 { return; }
+        if h < 2 {
+            return;
+        }
         let t = self.tick as f64 * 0.08;
         let dots_w = w as usize * 2;
         let dots_h = h as usize * 4;
@@ -398,7 +412,9 @@ impl Proto {
 
             if dy < dots_h {
                 dots[dy][dx] = true;
-                if dy > 0 { dots[dy - 1][dx] = true; }
+                if dy > 0 {
+                    dots[dy - 1][dx] = true;
+                }
             }
         }
 
@@ -409,7 +425,8 @@ impl Proto {
     fn render_eq_bars(&self, x: u16, y: u16, w: u16, h: u16, frame: &mut Frame) {
         let num_bars = 32.min(self.bar_heights.len());
         let bar_gap = 1_u16;
-        let bar_w = ((w as usize).saturating_sub(num_bars.saturating_sub(1) * bar_gap as usize)) / num_bars;
+        let bar_w =
+            ((w as usize).saturating_sub(num_bars.saturating_sub(1) * bar_gap as usize)) / num_bars;
         let bar_w = (bar_w as u16).max(1);
 
         for i in 0..num_bars {
@@ -427,7 +444,11 @@ impl Proto {
                     let color = PackedRgba::rgb(r, g, b);
                     let ch = if row + 1 == bar_h { '▄' } else { '█' };
                     for bx in 0..bar_w {
-                        frame.buffer.set(bar_x + bx, cell_y, Cell::from_char(ch).with_fg(color).with_bg(DEEP_BG));
+                        frame.buffer.set(
+                            bar_x + bx,
+                            cell_y,
+                            Cell::from_char(ch).with_fg(color).with_bg(DEEP_BG),
+                        );
                     }
                 }
             }
@@ -446,7 +467,10 @@ impl Proto {
         Paragraph::new(Line::from_spans(vec![
             Span::styled("Queen", Style::new().fg(SECONDARY).attrs(StyleFlags::BOLD)),
             Span::styled("  ·  ", Style::new().fg(DIM)),
-            Span::styled("A Night at the Opera", Style::new().fg(MUTED).attrs(StyleFlags::ITALIC)),
+            Span::styled(
+                "A Night at the Opera",
+                Style::new().fg(MUTED).attrs(StyleFlags::ITALIC),
+            ),
         ]))
         .render(Rect::new(pad, y, w, 1), frame);
         y += 3;
@@ -477,9 +501,15 @@ impl Proto {
         Paragraph::new(Line::from_spans(vec![
             Span::styled("Queen", Style::new().fg(SECONDARY).attrs(StyleFlags::BOLD)),
             Span::styled("  ·  ", Style::new().fg(DIM)),
-            Span::styled("A Night at the Opera", Style::new().fg(MUTED).attrs(StyleFlags::ITALIC)),
+            Span::styled(
+                "A Night at the Opera",
+                Style::new().fg(MUTED).attrs(StyleFlags::ITALIC),
+            ),
         ]))
-        .render(Rect::new(meta_x, cy.saturating_sub(1), w.saturating_sub(meta_x), 1), frame);
+        .render(
+            Rect::new(meta_x, cy.saturating_sub(1), w.saturating_sub(meta_x), 1),
+            frame,
+        );
 
         let bar_w = w.min(50);
         let bar_x = w.saturating_sub(bar_w + 24) / 2;
@@ -502,7 +532,10 @@ impl Proto {
         Paragraph::new(Line::from_spans(vec![
             Span::styled("Queen", Style::new().fg(SECONDARY)),
             Span::styled("  ·  ", Style::new().fg(DIM)),
-            Span::styled("A Night at the Opera", Style::new().fg(MUTED).attrs(StyleFlags::ITALIC)),
+            Span::styled(
+                "A Night at the Opera",
+                Style::new().fg(MUTED).attrs(StyleFlags::ITALIC),
+            ),
         ]))
         .render(Rect::new(pad, y, w, 1), frame);
         y += 3;
@@ -534,8 +567,11 @@ impl Proto {
 
         // Info right of play button
         let info_x = pad + 14;
-        Paragraph::new(Line::from(Span::styled("Now Playing", Style::new().fg(GREEN).attrs(StyleFlags::BOLD))))
-            .render(Rect::new(info_x, y + 1, w.saturating_sub(16), 1), frame);
+        Paragraph::new(Line::from(Span::styled(
+            "Now Playing",
+            Style::new().fg(GREEN).attrs(StyleFlags::BOLD),
+        )))
+        .render(Rect::new(info_x, y + 1, w.saturating_sub(16), 1), frame);
 
         let bar_w = w.saturating_sub(18).min(50);
         self.render_progress_controls(info_x, y + 3, bar_w, frame);
@@ -648,17 +684,37 @@ fn render_braille(
             // (0,3) (1,3)          0x40 0x80
             let mut code: u32 = 0;
             let dot = |x: usize, y: usize| -> bool {
-                if x < dots_w && y < dots_h { dots[y][x] } else { false }
+                if x < dots_w && y < dots_h {
+                    dots[y][x]
+                } else {
+                    false
+                }
             };
 
-            if dot(dx, dy)     { code |= 0x01; }
-            if dot(dx, dy + 1) { code |= 0x02; }
-            if dot(dx, dy + 2) { code |= 0x04; }
-            if dot(dx, dy + 3) { code |= 0x40; }
-            if dot(dx + 1, dy)     { code |= 0x08; }
-            if dot(dx + 1, dy + 1) { code |= 0x10; }
-            if dot(dx + 1, dy + 2) { code |= 0x20; }
-            if dot(dx + 1, dy + 3) { code |= 0x80; }
+            if dot(dx, dy) {
+                code |= 0x01;
+            }
+            if dot(dx, dy + 1) {
+                code |= 0x02;
+            }
+            if dot(dx, dy + 2) {
+                code |= 0x04;
+            }
+            if dot(dx, dy + 3) {
+                code |= 0x40;
+            }
+            if dot(dx + 1, dy) {
+                code |= 0x08;
+            }
+            if dot(dx + 1, dy + 1) {
+                code |= 0x10;
+            }
+            if dot(dx + 1, dy + 2) {
+                code |= 0x20;
+            }
+            if dot(dx + 1, dy + 3) {
+                code |= 0x80;
+            }
 
             if code != 0 {
                 let braille = char::from_u32(0x2800 + code).unwrap_or(' ');

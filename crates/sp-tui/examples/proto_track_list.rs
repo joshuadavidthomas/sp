@@ -69,26 +69,146 @@ struct FakeTrack {
 }
 
 const TRACKS: &[FakeTrack] = &[
-    FakeTrack { name: "Bohemian Rhapsody", artist: "Queen", album: "A Night at the Opera", duration: "5:55", hue: 0.0 },
-    FakeTrack { name: "Stairway to Heaven", artist: "Led Zeppelin", album: "Led Zeppelin IV", duration: "8:02", hue: 0.08 },
-    FakeTrack { name: "Hotel California", artist: "Eagles", album: "Hotel California", duration: "6:30", hue: 0.15 },
-    FakeTrack { name: "Comfortably Numb", artist: "Pink Floyd", album: "The Wall", duration: "6:22", hue: 0.23 },
-    FakeTrack { name: "Wish You Were Here", artist: "Pink Floyd", album: "Wish You Were Here", duration: "5:34", hue: 0.30 },
-    FakeTrack { name: "Sweet Child O' Mine", artist: "Guns N' Roses", album: "Appetite for Destruction", duration: "5:56", hue: 0.38 },
-    FakeTrack { name: "November Rain", artist: "Guns N' Roses", album: "Use Your Illusion I", duration: "8:57", hue: 0.45 },
-    FakeTrack { name: "Nothing Else Matters", artist: "Metallica", album: "Metallica", duration: "6:28", hue: 0.53 },
-    FakeTrack { name: "The Unforgiven", artist: "Metallica", album: "Metallica", duration: "6:27", hue: 0.60 },
-    FakeTrack { name: "Paranoid", artist: "Black Sabbath", album: "Paranoid", duration: "2:48", hue: 0.68 },
-    FakeTrack { name: "Iron Man", artist: "Black Sabbath", album: "Paranoid", duration: "5:55", hue: 0.75 },
-    FakeTrack { name: "Back in Black", artist: "AC/DC", album: "Back in Black", duration: "4:15", hue: 0.83 },
-    FakeTrack { name: "Thunderstruck", artist: "AC/DC", album: "The Razors Edge", duration: "4:52", hue: 0.90 },
-    FakeTrack { name: "Smoke on the Water", artist: "Deep Purple", album: "Machine Head", duration: "5:40", hue: 0.12 },
-    FakeTrack { name: "Kashmir", artist: "Led Zeppelin", album: "Physical Graffiti", duration: "8:37", hue: 0.20 },
-    FakeTrack { name: "Free Bird", artist: "Lynyrd Skynyrd", album: "Pronounced", duration: "9:08", hue: 0.35 },
-    FakeTrack { name: "Dream On", artist: "Aerosmith", album: "Aerosmith", duration: "4:28", hue: 0.50 },
-    FakeTrack { name: "Whole Lotta Love", artist: "Led Zeppelin", album: "Led Zeppelin II", duration: "5:34", hue: 0.65 },
-    FakeTrack { name: "Born to Run", artist: "Bruce Springsteen", album: "Born to Run", duration: "4:30", hue: 0.78 },
-    FakeTrack { name: "Baba O'Riley", artist: "The Who", album: "Who's Next", duration: "5:08", hue: 0.88 },
+    FakeTrack {
+        name: "Bohemian Rhapsody",
+        artist: "Queen",
+        album: "A Night at the Opera",
+        duration: "5:55",
+        hue: 0.0,
+    },
+    FakeTrack {
+        name: "Stairway to Heaven",
+        artist: "Led Zeppelin",
+        album: "Led Zeppelin IV",
+        duration: "8:02",
+        hue: 0.08,
+    },
+    FakeTrack {
+        name: "Hotel California",
+        artist: "Eagles",
+        album: "Hotel California",
+        duration: "6:30",
+        hue: 0.15,
+    },
+    FakeTrack {
+        name: "Comfortably Numb",
+        artist: "Pink Floyd",
+        album: "The Wall",
+        duration: "6:22",
+        hue: 0.23,
+    },
+    FakeTrack {
+        name: "Wish You Were Here",
+        artist: "Pink Floyd",
+        album: "Wish You Were Here",
+        duration: "5:34",
+        hue: 0.30,
+    },
+    FakeTrack {
+        name: "Sweet Child O' Mine",
+        artist: "Guns N' Roses",
+        album: "Appetite for Destruction",
+        duration: "5:56",
+        hue: 0.38,
+    },
+    FakeTrack {
+        name: "November Rain",
+        artist: "Guns N' Roses",
+        album: "Use Your Illusion I",
+        duration: "8:57",
+        hue: 0.45,
+    },
+    FakeTrack {
+        name: "Nothing Else Matters",
+        artist: "Metallica",
+        album: "Metallica",
+        duration: "6:28",
+        hue: 0.53,
+    },
+    FakeTrack {
+        name: "The Unforgiven",
+        artist: "Metallica",
+        album: "Metallica",
+        duration: "6:27",
+        hue: 0.60,
+    },
+    FakeTrack {
+        name: "Paranoid",
+        artist: "Black Sabbath",
+        album: "Paranoid",
+        duration: "2:48",
+        hue: 0.68,
+    },
+    FakeTrack {
+        name: "Iron Man",
+        artist: "Black Sabbath",
+        album: "Paranoid",
+        duration: "5:55",
+        hue: 0.75,
+    },
+    FakeTrack {
+        name: "Back in Black",
+        artist: "AC/DC",
+        album: "Back in Black",
+        duration: "4:15",
+        hue: 0.83,
+    },
+    FakeTrack {
+        name: "Thunderstruck",
+        artist: "AC/DC",
+        album: "The Razors Edge",
+        duration: "4:52",
+        hue: 0.90,
+    },
+    FakeTrack {
+        name: "Smoke on the Water",
+        artist: "Deep Purple",
+        album: "Machine Head",
+        duration: "5:40",
+        hue: 0.12,
+    },
+    FakeTrack {
+        name: "Kashmir",
+        artist: "Led Zeppelin",
+        album: "Physical Graffiti",
+        duration: "8:37",
+        hue: 0.20,
+    },
+    FakeTrack {
+        name: "Free Bird",
+        artist: "Lynyrd Skynyrd",
+        album: "Pronounced",
+        duration: "9:08",
+        hue: 0.35,
+    },
+    FakeTrack {
+        name: "Dream On",
+        artist: "Aerosmith",
+        album: "Aerosmith",
+        duration: "4:28",
+        hue: 0.50,
+    },
+    FakeTrack {
+        name: "Whole Lotta Love",
+        artist: "Led Zeppelin",
+        album: "Led Zeppelin II",
+        duration: "5:34",
+        hue: 0.65,
+    },
+    FakeTrack {
+        name: "Born to Run",
+        artist: "Bruce Springsteen",
+        album: "Born to Run",
+        duration: "4:30",
+        hue: 0.78,
+    },
+    FakeTrack {
+        name: "Baba O'Riley",
+        artist: "The Who",
+        album: "Who's Next",
+        duration: "5:08",
+        hue: 0.88,
+    },
 ];
 
 struct FakeAlbum {
@@ -99,11 +219,36 @@ struct FakeAlbum {
 }
 
 const ALBUMS: &[FakeAlbum] = &[
-    FakeAlbum { name: "A Night at the Opera", artist: "Queen", year: "1975", hue: 0.0 },
-    FakeAlbum { name: "Led Zeppelin IV", artist: "Led Zeppelin", year: "1971", hue: 0.2 },
-    FakeAlbum { name: "Hotel California", artist: "Eagles", year: "1976", hue: 0.4 },
-    FakeAlbum { name: "The Wall", artist: "Pink Floyd", year: "1979", hue: 0.6 },
-    FakeAlbum { name: "Appetite for Destruction", artist: "Guns N' Roses", year: "1987", hue: 0.8 },
+    FakeAlbum {
+        name: "A Night at the Opera",
+        artist: "Queen",
+        year: "1975",
+        hue: 0.0,
+    },
+    FakeAlbum {
+        name: "Led Zeppelin IV",
+        artist: "Led Zeppelin",
+        year: "1971",
+        hue: 0.2,
+    },
+    FakeAlbum {
+        name: "Hotel California",
+        artist: "Eagles",
+        year: "1976",
+        hue: 0.4,
+    },
+    FakeAlbum {
+        name: "The Wall",
+        artist: "Pink Floyd",
+        year: "1979",
+        hue: 0.6,
+    },
+    FakeAlbum {
+        name: "Appetite for Destruction",
+        artist: "Guns N' Roses",
+        year: "1987",
+        hue: 0.8,
+    },
 ];
 
 struct FakeArtist {
@@ -112,11 +257,26 @@ struct FakeArtist {
 }
 
 const ARTISTS: &[FakeArtist] = &[
-    FakeArtist { name: "Queen", genre: "Rock" },
-    FakeArtist { name: "Led Zeppelin", genre: "Hard Rock" },
-    FakeArtist { name: "Pink Floyd", genre: "Progressive Rock" },
-    FakeArtist { name: "Metallica", genre: "Heavy Metal" },
-    FakeArtist { name: "AC/DC", genre: "Hard Rock" },
+    FakeArtist {
+        name: "Queen",
+        genre: "Rock",
+    },
+    FakeArtist {
+        name: "Led Zeppelin",
+        genre: "Hard Rock",
+    },
+    FakeArtist {
+        name: "Pink Floyd",
+        genre: "Progressive Rock",
+    },
+    FakeArtist {
+        name: "Metallica",
+        genre: "Heavy Metal",
+    },
+    FakeArtist {
+        name: "AC/DC",
+        genre: "Hard Rock",
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -233,48 +393,56 @@ impl Proto {
     /// Get the hue of the currently selected item (for art thumbnail)
     fn selected_hue(&self) -> f64 {
         match self.view {
-            View::TableWithArt | View::TableNoArt | View::InlineArt => {
-                self.table_state.selected
-                    .and_then(|i| TRACKS.get(i))
-                    .map_or(0.0, |t| t.hue)
-            }
+            View::TableWithArt | View::TableNoArt | View::InlineArt => self
+                .table_state
+                .selected
+                .and_then(|i| TRACKS.get(i))
+                .map_or(0.0, |t| t.hue),
             View::SearchResults => match self.search_focus {
-                0 => self.search_track_state.selected
+                0 => self
+                    .search_track_state
+                    .selected
                     .and_then(|i| TRACKS.get(i))
                     .map_or(0.0, |t| t.hue),
-                1 => self.search_album_state.selected
+                1 => self
+                    .search_album_state
+                    .selected
                     .and_then(|i| ALBUMS.get(i))
                     .map_or(0.0, |a| a.hue),
                 _ => 0.0,
             },
-            View::LargeDataset => {
-                self.large_table_state.selected
-                    .map_or(0.0, |i| TRACKS[i % TRACKS.len()].hue)
-            }
+            View::LargeDataset => self
+                .large_table_state
+                .selected
+                .map_or(0.0, |i| TRACKS[i % TRACKS.len()].hue),
         }
     }
 
     /// Get the album name of the currently selected item
     fn selected_album(&self) -> &str {
         match self.view {
-            View::TableWithArt | View::TableNoArt | View::InlineArt => {
-                self.table_state.selected
-                    .and_then(|i| TRACKS.get(i))
-                    .map_or("", |t| t.album)
-            }
+            View::TableWithArt | View::TableNoArt | View::InlineArt => self
+                .table_state
+                .selected
+                .and_then(|i| TRACKS.get(i))
+                .map_or("", |t| t.album),
             View::SearchResults => match self.search_focus {
-                0 => self.search_track_state.selected
+                0 => self
+                    .search_track_state
+                    .selected
                     .and_then(|i| TRACKS.get(i))
                     .map_or("", |t| t.album),
-                1 => self.search_album_state.selected
+                1 => self
+                    .search_album_state
+                    .selected
                     .and_then(|i| ALBUMS.get(i))
                     .map_or("", |a| a.name),
                 _ => "",
             },
-            View::LargeDataset => {
-                self.large_table_state.selected
-                    .map_or("", |i| TRACKS[i % TRACKS.len()].album)
-            }
+            View::LargeDataset => self
+                .large_table_state
+                .selected
+                .map_or("", |i| TRACKS[i % TRACKS.len()].album),
         }
     }
 }
@@ -365,14 +533,16 @@ impl Proto {
 
         let table_area = if show_art {
             let cols = Flex::horizontal()
-                .constraints([
-                    Constraint::Fixed(ART_THUMB_W + 2),
-                    Constraint::Min(1),
-                ])
+                .constraints([Constraint::Fixed(ART_THUMB_W + 2), Constraint::Min(1)])
                 .split(area);
 
             // Art sidebar — reflects selected item
-            let art_area = Rect::new(cols[0].x, cols[0].y, ART_THUMB_W, ART_THUMB_H.min(cols[0].height));
+            let art_area = Rect::new(
+                cols[0].x,
+                cols[0].y,
+                ART_THUMB_W,
+                ART_THUMB_H.min(cols[0].height),
+            );
             self.render_art_thumbnail(art_area, frame, self.selected_hue());
 
             // Album label under art
@@ -403,7 +573,11 @@ impl Proto {
             Line::from(Span::styled("Time", Style::new().fg(MUTED))),
         ]);
 
-        let count = if self.view == View::LargeDataset { 500 } else { TRACKS.len() };
+        let count = if self.view == View::LargeDataset {
+            500
+        } else {
+            TRACKS.len()
+        };
         let selected = if self.view == View::LargeDataset {
             self.large_table_state.selected
         } else {
@@ -492,13 +666,15 @@ impl Proto {
 
         let content = if show_art {
             let cols = Flex::horizontal()
-                .constraints([
-                    Constraint::Fixed(ART_THUMB_W + 2),
-                    Constraint::Min(1),
-                ])
+                .constraints([Constraint::Fixed(ART_THUMB_W + 2), Constraint::Min(1)])
                 .split(area);
 
-            let art_area = Rect::new(cols[0].x, cols[0].y, ART_THUMB_W, ART_THUMB_H.min(cols[0].height));
+            let art_area = Rect::new(
+                cols[0].x,
+                cols[0].y,
+                ART_THUMB_W,
+                ART_THUMB_H.min(cols[0].height),
+            );
             self.render_art_thumbnail(art_area, frame, self.selected_hue());
 
             if cols[0].height > ART_THUMB_H {
@@ -595,7 +771,10 @@ impl Proto {
             .map(|(i, a)| {
                 Row::new([
                     Line::from(Span::styled(format!("{}", i + 1), Style::new().fg(MUTED))),
-                    Line::from(Span::styled(a.name, Style::new().fg(WHITE).attrs(StyleFlags::BOLD))),
+                    Line::from(Span::styled(
+                        a.name,
+                        Style::new().fg(WHITE).attrs(StyleFlags::BOLD),
+                    )),
                     Line::from(Span::styled(a.artist, Style::new().fg(SECONDARY))),
                     Line::from(Span::styled(a.year, Style::new().fg(MUTED))),
                 ])
@@ -648,16 +827,16 @@ impl Proto {
             .iter()
             .map(|a| {
                 Row::new([
-                    Line::from(Span::styled(a.name, Style::new().fg(WHITE).attrs(StyleFlags::BOLD))),
+                    Line::from(Span::styled(
+                        a.name,
+                        Style::new().fg(WHITE).attrs(StyleFlags::BOLD),
+                    )),
                     Line::from(Span::styled(a.genre, Style::new().fg(MUTED))),
                 ])
             })
             .collect();
 
-        let widths = vec![
-            Constraint::Percentage(60.0),
-            Constraint::Percentage(40.0),
-        ];
+        let widths = vec![Constraint::Percentage(60.0), Constraint::Percentage(40.0)];
 
         let table = Table::new(artist_rows, widths)
             .column_spacing(2)
@@ -725,16 +904,28 @@ fn track_widths() -> Vec<Constraint> {
 
 fn make_track_row(index: usize, track: &FakeTrack, is_playing: bool) -> Row {
     let num = if is_playing {
-        Line::from(Span::styled("♪", Style::new().fg(GREEN).attrs(StyleFlags::BOLD)))
+        Line::from(Span::styled(
+            "♪",
+            Style::new().fg(GREEN).attrs(StyleFlags::BOLD),
+        ))
     } else {
-        Line::from(Span::styled(format!("{}", index + 1), Style::new().fg(MUTED)))
+        Line::from(Span::styled(
+            format!("{}", index + 1),
+            Style::new().fg(MUTED),
+        ))
     };
 
     Row::new([
         num,
-        Line::from(Span::styled(track.name, Style::new().fg(WHITE).attrs(StyleFlags::BOLD))),
+        Line::from(Span::styled(
+            track.name,
+            Style::new().fg(WHITE).attrs(StyleFlags::BOLD),
+        )),
         Line::from(Span::styled(track.artist, Style::new().fg(SECONDARY))),
-        Line::from(Span::styled(track.album, Style::new().fg(MUTED).attrs(StyleFlags::ITALIC))),
+        Line::from(Span::styled(
+            track.album,
+            Style::new().fg(MUTED).attrs(StyleFlags::ITALIC),
+        )),
         Line::from(Span::styled(track.duration, Style::new().fg(MUTED))),
     ])
 }
@@ -748,18 +939,20 @@ fn make_track_row(index: usize, track: &FakeTrack, is_playing: bool) -> Row {
 /// Vertically center a single line of text within a 3-row cell.
 /// Returns a Text with: blank line, content line, blank line.
 fn vcenter(line: Line) -> ftui::text::Text {
-    ftui::text::Text::from_lines(vec![
-        Line::default(),
-        line,
-        Line::default(),
-    ])
+    ftui::text::Text::from_lines(vec![Line::default(), line, Line::default()])
 }
 
 fn make_inline_art_row(index: usize, track: &FakeTrack, is_playing: bool) -> Row {
     let num = if is_playing {
-        Line::from(Span::styled("♪", Style::new().fg(GREEN).attrs(StyleFlags::BOLD)))
+        Line::from(Span::styled(
+            "♪",
+            Style::new().fg(GREEN).attrs(StyleFlags::BOLD),
+        ))
     } else {
-        Line::from(Span::styled(format!("{}", index + 1), Style::new().fg(MUTED)))
+        Line::from(Span::styled(
+            format!("{}", index + 1),
+            Style::new().fg(MUTED),
+        ))
     };
 
     // Build 3 lines of half-block art (4 chars wide × 3 rows = 4×6 pixels)
@@ -776,10 +969,7 @@ fn make_inline_art_row(index: usize, track: &FakeTrack, is_playing: bool) -> Row
                     let bot_color = sample_album_art(sx_top, sy_bot, track.hue);
 
                     // ▀ with fg=top, bg=bottom gives 2 vertical pixels per char
-                    Span::styled(
-                        "▀",
-                        Style::new().fg(top_color).bg(bot_color),
-                    )
+                    Span::styled("▀", Style::new().fg(top_color).bg(bot_color))
                 })
                 .collect();
             Line::from_spans(spans)
@@ -791,10 +981,22 @@ fn make_inline_art_row(index: usize, track: &FakeTrack, is_playing: bool) -> Row
     Row::new([
         vcenter(num),
         art_text,
-        vcenter(Line::from(Span::styled(track.name, Style::new().fg(WHITE).attrs(StyleFlags::BOLD)))),
-        vcenter(Line::from(Span::styled(track.artist, Style::new().fg(SECONDARY)))),
-        vcenter(Line::from(Span::styled(track.album, Style::new().fg(MUTED).attrs(StyleFlags::ITALIC)))),
-        vcenter(Line::from(Span::styled(track.duration, Style::new().fg(MUTED)))),
+        vcenter(Line::from(Span::styled(
+            track.name,
+            Style::new().fg(WHITE).attrs(StyleFlags::BOLD),
+        ))),
+        vcenter(Line::from(Span::styled(
+            track.artist,
+            Style::new().fg(SECONDARY),
+        ))),
+        vcenter(Line::from(Span::styled(
+            track.album,
+            Style::new().fg(MUTED).attrs(StyleFlags::ITALIC),
+        ))),
+        vcenter(Line::from(Span::styled(
+            track.duration,
+            Style::new().fg(MUTED),
+        ))),
     ])
     .height(3)
 }

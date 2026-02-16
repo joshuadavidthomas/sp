@@ -663,50 +663,41 @@ Currently using 6 of 50+ available ftui widgets, zero horizontal layouts,
 zero overlays. Everything is a bordered box with a plain text list inside.
 spotify_player is the floor, not the ceiling.
 
-### 4.5.0 Prototypes and design exploration
+### 4.5.0 Prototypes and design exploration ✅
 
-Before building anything permanent, prototype in isolation to figure out
-what looks and feels right. Each prototype is a throwaway spike — the
-point is learning, not shipping.
+Throwaway prototypes in `crates/sp-tui/examples/proto_*.rs`. Findings
+consolidated in `DESIGN.md`.
 
-- [ ] **Now Playing layout prototype** — side-by-side: album art (braille
-  canvas) on the left, track metadata + progress + spectrum on the right.
-  Try different proportions (40/60, 30/70). Try art above metadata instead.
-  What feels like a music player vs a data table? Remove the border — does
-  it feel more like a real app or just broken? Try letting the art breathe
-  with generous padding.
-- [ ] **Borderless prototype** — strip every `Block::new().borders(ALL)` and
-  see what the app looks like with just whitespace, alignment, and contrast.
-  Real music apps don't put rectangles around things. Where do borders
-  actually help, and where are they crutches?
-- [ ] **Track list prototype** — replace flat List with Table widget. Columns:
-  `#`, track name (bold), artist (muted), album (dim), duration (right-aligned).
-  Test with 200+ tracks — does it feel fast? Does truncation with `…` work?
-  Try VirtualizedList for large libraries.
-- [ ] **Overlay prototype** — render device picker and search as Modal overlays
-  (like Cmd+K / Spotlight) instead of full-screen view switches. Backdrop
-  dims the now-playing view. Search should feel like "invoke, type, pick,
-  gone" — not "navigate to the search screen."
-- [ ] **Toast prototype** — fire toasts on volume change, shuffle toggle,
-  transfer. Try positions (bottom-right, top-center). Try durations. Does
-  it add polish or feel noisy?
-- [ ] **Visualization prototype** — pick 2-3 wild visualizations from the
-  list below and prototype them on the braille canvas. Which ones actually
-  look good at terminal resolution? Which react to music in a satisfying way?
-- [ ] **Color-from-art prototype** — extract dominant color(s) from album art
-  and use them to tint the background, progress bar, or accent color. Spotify
-  does this and it makes every song feel visually unique. Can we pull this off
-  with 256-color or truecolor terminals? Even a subtle background tint behind
-  the now-playing area would be huge.
-- [ ] **Typography prototype** — test what the terminal can actually do with
-  text hierarchy. Large track name (double-height using braille/block chars?),
-  bright white artist, dim gray album. How dramatic can we get the contrast
-  between levels? Test italic support (not all terminals render it).
-- [ ] **Theme prototype** — build 2-3 themes (default Spotify green, a
-  Catppuccin/pastel theme, a high-contrast theme) on the new theme
-  infrastructure. Switch between them live. Does the app feel different —
-  not just recolored, but like a different mood? Test that the contrast
-  hierarchy holds across light and dark themes.
+- [x] **Now Playing layout prototype** — tested 6 layouts. Winners:
+  side-by-side 40/60 borderless, stacked centered, art background.
+  30/70 squishes art. Borders are crutches.
+- [x] **Borderless prototype** — confirmed: borderless wins everywhere.
+  Whitespace, contrast, and color do the work.
+- [x] **Track list prototype** — tables over flat lists (flat is noisy).
+  Separate tables per search type (tracks/albums/artists) with
+  type-appropriate columns. Tab cycles focus. Sidebar art follows
+  selection. Inline art (half-block thumbnails) is a stretch goal.
+- [x] **Overlay prototype** — search is Cmd+K/Spotlight style (upper third,
+  dimmed backdrop). Device picker centered. Key capture in overlays
+  (typing q types q, doesn't quit). Cursor hidden when no input active.
+- [x] **Toast prototype** — leveled (info/success/warning/danger) with
+  colored left edge, title + word-wrapped body, consistent 40-char width,
+  fade-to-background dissolve (~3.4s visible, ~0.32s fade).
+- [x] **Visualization prototype** — spectrum EQ (32 thick bars, independent
+  bounce), standing waveform (braille), plasma backdrop, sparkline.
+- [x] **Typography prototype** — block-character big text (3×5 glyphs) for
+  track titles, color-as-weight hierarchy for everything else. No variable
+  font sizes in terminals — bold/color/spacing is all we have.
+- [ ] ~~Color-from-art prototype~~ — deferred to theme engine (4.5.1),
+  needs real album art data.
+- [ ] ~~Theme prototype~~ — the theme engine itself will be the prototype.
+
+**Player layouts decided:**
+- **Full (default):** big block title → artist · album → sparkline →
+  progress with controls → waveform.
+- **Immersive:** centered big title over full-screen art background.
+- **Mini-player (bottom bar):** compact "Now Playing" heading, track meta,
+  progress + sparkline. Always visible while browsing.
 
 ### 4.5.1 Theme engine
 
@@ -718,65 +709,76 @@ in 68 places. Replace it with a real theme system that supports built-in
 themes, user-defined themes via config, and dynamic album-art-derived
 tinting at runtime.
 
-ftui already has `ColorToken` semantic indirection, `ThemePalette` with
-40+ slots, WCAG contrast utilities, and global atomic theme switching.
-We can build on that or build our own — either way, the API surface in
-sp-tui should be our own semantic tokens that make sense for a music player.
+#### Step 1: Theme struct and spotify default
 
-**Theme palette — semantic colors for a music player:**
-- [ ] Background levels: `bg_deep` (deepest), `bg_base` (main), `bg_surface`
-  (cards/panels), `bg_overlay` (modal backdrop), `bg_highlight` (selection)
-- [ ] Foreground levels: `fg_primary` (track names, headers), `fg_secondary`
-  (artists, body), `fg_muted` (timestamps, metadata), `fg_disabled`
-- [ ] Accent: `accent` (primary brand color — green for Spotify theme),
-  `accent_secondary`, `accent_success`, `accent_warning`, `accent_error`
-- [ ] Music-specific: `progress_filled`, `progress_empty`, `spectrum_low`,
-  `spectrum_high`, `now_playing_indicator`, `volume_bar`
-- [ ] Dynamic: `art_dominant` (extracted from album art), `art_accent`
-  (secondary art color) — these override accent colors when available
+Define the `Theme` struct with all semantic palette fields. No serde yet,
+just the data structure and a `spotify()` constructor.
 
-**Built-in themes:**
-- [ ] `spotify` — green accent on dark gray. The default. Feels like home.
-- [ ] `catppuccin-mocha` — pastel on warm dark. Cozy, popular in terminal
-  communities.
-- [ ] `dracula` — purple/pink on dark blue. Classic terminal theme.
-- [ ] `nord` — muted blue/cyan on dark slate. Calm, Nordic.
-- [ ] `gruvbox` — orange/yellow on warm brown. Retro, earthy.
-- [ ] `tokyo-night` — blue/purple on dark. Modern, clean.
-- [ ] `rose-pine` — pink/gold on dark. Elegant.
-- [ ] `high-contrast` — pure white/black with bold accent. Accessibility.
-- [ ] `light` — at least one light theme to prove the system works.
+- [ ] `Theme` struct in `sp-tui/src/theme.rs` with:
+  - Background levels: `bg_deep`, `bg_base`, `bg_surface`, `bg_overlay`,
+    `bg_highlight`
+  - Foreground levels: `fg_primary`, `fg_secondary`, `fg_muted`, `fg_dim`,
+    `fg_disabled`
+  - Accent: `accent`, `accent_success`, `accent_warning`, `accent_error`
+  - Music-specific: `progress_filled`, `progress_empty`, `spectrum_low`,
+    `spectrum_high`, `now_playing_indicator`
+  - Toast level colors: reuse `accent` (info), `accent_success`,
+    `accent_warning`, `accent_error`
+- [ ] `Theme::spotify()` — the default, matching prototype colors
+- [ ] Style factory methods on `Theme` replacing the 17 free functions:
+  `track_name()`, `artist()`, `album()`, `body()`, `muted()`, `help()`,
+  `error()`, `playing()`, `paused()`, `border()`, `border_focused()`,
+  `list_selected()`, `list_normal()`, `active_badge()`, `search_header()`,
+  `progress_filled()`, `debug_border()`
 
-**User-defined themes:**
-- [ ] TOML theme definition in config (`~/.config/sp/themes/my-theme.toml`
-  or inline in `config.toml` under `[theme.colors]`)
-- [ ] Minimal required fields with sensible defaults — user shouldn't need
-  to define 40 colors. Provide `accent` + `bg` + `fg` and derive the rest.
-  Advanced users can override any slot.
-- [ ] Validation: warn on low-contrast combinations (WCAG AA check)
+#### Step 2: Built-in themes
 
-**Theme switching:**
-- [ ] `t` keybind to cycle through available themes
-- [ ] `T` or `Shift+T` to open theme picker (list of all themes with preview)
-- [ ] Persist selection in config
-- [ ] Instant switch — no restart required. Spectrum colors, progress bar,
-  all badges recompute on switch.
+Prove the palette works across aesthetics. Each theme is a `Theme`
+constructor — no file loading yet.
 
-**Album-art color integration:**
-- [ ] When album art is available, extract 1-2 dominant colors
-- [ ] Use dominant color to tint `accent` (or `progress_filled`, spectrum
-  gradient) while keeping the base theme's background/foreground
+- [ ] `Theme::catppuccin_mocha()` — pastel on warm dark
+- [ ] `Theme::nord()` — muted blue/cyan on dark slate
+- [ ] `Theme::high_contrast()` — pure white/black with bold accent
+- [ ] Verify each theme preserves the color-as-weight hierarchy
+  (primary > secondary > muted > dim must hold across all themes)
+
+#### Step 3: Wire into the app
+
+Replace hardcoded colors. Every render path goes through `&Theme`.
+
+- [ ] Store active `Theme` in `TuiApp`
+- [ ] Refactor all 68 call sites from `theme::border()` to
+  `self.theme.border()` (or `theme.border()` in view helpers)
+- [ ] Remove old `const` colors and free functions from `theme.rs`
+- [ ] Spectrum gradient recomputed from `theme.spectrum_low` /
+  `theme.spectrum_high`
+
+#### Step 4: Theme switching and persistence
+
+- [ ] `t` keybind to cycle through built-in themes
+- [ ] `T` to open theme picker overlay (list with live preview)
+- [ ] Persist selection in config (`[theme] name = "nord"`)
+- [ ] Instant switch — no restart required
+
+#### Step 5: User-defined themes (TOML)
+
+- [ ] TOML theme definition: `~/.config/sp/themes/my-theme.toml` or
+  inline in `config.toml` under `[theme.colors]`
+- [ ] Minimal required fields: `accent` + `bg_base` + `fg_primary`.
+  Derive the rest (lighten/darken bg for levels, desaturate fg, etc.)
+- [ ] Advanced users can override any slot
+- [ ] Validation: warn on low-contrast combinations
+
+#### Step 6: Album-art color integration (deferred)
+
+Depends on real album art data from sp-spotify. Wire up after playback
+is working end-to-end.
+
+- [ ] Extract 1-2 dominant colors from album art
+- [ ] Tint `accent` / `progress_filled` / spectrum gradient with
+  dominant color, keeping base theme bg/fg
 - [ ] Configurable: `[theme] art_tinting = true/false` (default true)
-- [ ] Smooth transition when track changes — don't jolt between colors
-
-**Implementation:**
-- [ ] `Theme` struct with all palette fields + style factory methods
-- [ ] Store `Theme` in `TuiApp`, pass to all rendering functions
-- [ ] Refactor 68 call sites from `theme::border()` to `self.theme.border()`
-  (or pass `&Theme` to view helpers)
-- [ ] Spectrum gradient recomputed on theme change
-- [ ] Theme loading: built-in (compiled) + TOML (runtime) + art-derived
-  (dynamic overlay on active theme)
+- [ ] Smooth transition on track change
 
 ### 4.5.2 Application shell
 
