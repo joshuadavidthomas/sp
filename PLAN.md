@@ -596,17 +596,17 @@ impl Sink for AnalysisSink {
 }
 ```
 
-- [ ] `AnalysisSink` struct — wraps `Box<dyn Sink>` + `Arc<Mutex<RingBuffer>>`
-- [ ] `Sink::write` implementation — copy samples to ring buffer, then passthrough to inner sink
-- [ ] `Sink::start` / `Sink::stop` — delegate to inner sink
-- [ ] Wire into `SpotifyProvider::init_runtime` — wrap the `sink_builder` closure to produce `AnalysisSink`
-- [ ] Expose `Arc<Mutex<RingBuffer>>` handle for the daemon to poll
+- [x] `AnalysisSink` struct — wraps `Box<dyn Sink>` + `Arc<Mutex<RingBuffer>>`
+- [x] `Sink::write` implementation — copy samples to ring buffer, then passthrough to inner sink
+- [x] `Sink::start` / `Sink::stop` — delegate to inner sink
+- [x] Wire into `SpotifyProvider::init_runtime` — wrap the `sink_builder` closure to produce `AnalysisSink`
+- [x] Expose `Arc<Mutex<RingBuffer>>` handle for the daemon to poll
 
 #### 4.25.4 Tests
 
-- [ ] `AnalysisSink::write` forwards packets to inner sink unchanged
-- [ ] Ring buffer receives samples after write
-- [ ] `start`/`stop` delegated to inner sink
+- [x] `AnalysisSink::write` forwards packets to inner sink unchanged
+- [x] Ring buffer receives samples after write
+- [x] `start`/`stop` delegated to inner sink
 
 ### 4.25.5 sp-daemon: Spectrum broadcast
 

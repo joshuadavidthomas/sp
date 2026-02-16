@@ -3521,6 +3521,7 @@ dependencies = [
  "rspotify",
  "serde_json",
  "sp-core",
+ "sp-spectrum",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",

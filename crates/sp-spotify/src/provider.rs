@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
 use std::time::Duration;
 
 use librespot::connect::ConnectConfig;
@@ -39,6 +40,7 @@ use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::TrackId;
 use sp_core::Volume;
+use sp_spectrum::RingBuffer;
 use tokio::sync::Mutex;
 use tracing::debug;
 use tracing::info;
@@ -46,6 +48,7 @@ use tracing::info;
 use crate::SpotifyError;
 use crate::auth::SpotifyAuth;
 use crate::convert;
+use crate::sink::AnalysisSink;
 
 /// Configuration for the Spotify provider.
 ///
@@ -71,12 +74,21 @@ impl Default for SpotifyConfig {
     }
 }
 
+/// Default ring buffer capacity: enough for several FFT windows of mono
+/// samples (4 × 2048 = 8192). Librespot delivers stereo at 44.1 kHz, which
+/// is downmixed to mono before pushing, so this holds ~186 ms of audio.
+const RING_BUFFER_CAPACITY: usize = 8192;
+
 /// Top-level Spotify provider. Owns auth, the librespot session/player/spirc,
 /// and the rspotify Web API client.
 pub struct SpotifyProvider {
     auth: SpotifyAuth,
     config: SpotifyConfig,
     inner: Mutex<Option<SpotifyRuntime>>,
+    /// Shared ring buffer for spectrum analysis. Audio samples are pushed
+    /// by [`AnalysisSink`] on the librespot audio thread; the daemon's
+    /// spectrum task reads from it periodically.
+    ring: Arc<StdMutex<RingBuffer>>,
 }
 
 /// Runtime state created after authentication.
@@ -101,7 +113,17 @@ impl SpotifyProvider {
             auth,
             config,
             inner: Mutex::new(None),
+            ring: Arc::new(StdMutex::new(RingBuffer::new(RING_BUFFER_CAPACITY))),
         }
+    }
+
+    /// Get a handle to the shared ring buffer for spectrum analysis.
+    ///
+    /// The daemon's spectrum task clones this handle to periodically read
+    /// the latest audio samples and run FFT analysis.
+    #[must_use]
+    pub fn ring_buffer(&self) -> Arc<StdMutex<RingBuffer>> {
+        Arc::clone(&self.ring)
     }
 
     /// Start the full playback stack using cached credentials.
@@ -143,8 +165,11 @@ impl SpotifyProvider {
         };
 
         let volume_getter = mixer_instance.get_soft_volume();
+        let ring = Arc::clone(&self.ring);
         let player = Player::new(player_config, session.clone(), volume_getter, move || {
-            sink_builder(None, AudioFormat::default())
+            let inner = sink_builder(None, AudioFormat::default());
+            Box::new(AnalysisSink::new(inner, Arc::clone(&ring)))
+                as Box<dyn librespot::playback::audio_backend::Sink>
         });
 
         let connect_config = ConnectConfig {
