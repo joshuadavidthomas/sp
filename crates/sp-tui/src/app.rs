@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
+use std::time::Instant;
 
 use ftui::Cmd;
 use ftui::Event;
@@ -126,6 +127,8 @@ impl SearchEntry {
 
 /// Volume adjustment step per key press.
 const VOLUME_STEP: u8 = 5;
+/// Tick interval for animation and re-render (~60fps).
+const TICK_INTERVAL: Duration = Duration::from_millis(16);
 /// Delay before auto-search fires after the last keystroke.
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
 /// Number of items to fetch per library page.
@@ -187,6 +190,9 @@ pub struct TuiApp {
     library_playlists_offset: u32,
     /// List selection state for library playlists.
     library_playlists_list_state: ListState,
+    /// Monotonic instant when `playback` was last set by the server.
+    /// Used to compute live display progress without mutating stored state.
+    state_received_at: Option<Instant>,
     /// Tick counter for animation.
     tick: u64,
     /// Simulated spectrum data (32 frequency bands).
@@ -231,6 +237,7 @@ impl TuiApp {
             library_playlists_total: 0,
             library_playlists_offset: 0,
             library_playlists_list_state: ListState::default(),
+            state_received_at: None,
             tick: 0,
             spectrum: vec![0.0; 32],
             search_generation: 0,
@@ -240,7 +247,26 @@ impl TuiApp {
 
     fn apply_state(&mut self, state: PlayState) {
         self.playback = Some(state);
+        self.state_received_at = Some(Instant::now());
         self.error = None;
+    }
+
+    /// Compute display progress from the server's last-known state
+    /// and the elapsed wall-clock time since it was received.
+    ///
+    /// This is the TUI's local clock — synchronized to the server
+    /// (the timing authority) on every [`Event::StateChanged`]
+    /// broadcast, and advancing at real-time rate between updates.
+    fn display_progress(&self) -> Duration {
+        let Some(ref state) = self.playback else {
+            return Duration::ZERO;
+        };
+        if state.status.is_playing()
+            && let Some(received_at) = self.state_received_at
+        {
+            return state.progress + received_at.elapsed();
+        }
+        state.progress
     }
 
     fn next_repeat(current: RepeatMode) -> RepeatMode {
@@ -365,7 +391,7 @@ impl Model for TuiApp {
     type Message = Msg;
 
     fn init(&mut self) -> Cmd<Msg> {
-        self.bridge.cmd_get_state()
+        Cmd::Batch(vec![self.bridge.cmd_get_state(), Cmd::Tick(TICK_INTERVAL)])
     }
 
     fn update(&mut self, msg: Msg) -> Cmd<Msg> {
@@ -376,9 +402,6 @@ impl Model for TuiApp {
     }
 
     fn view(&self, frame: &mut Frame) {
-        let show_cursor = self.view == ActiveView::Search && self.search_focused;
-        frame.set_cursor_visible(show_cursor);
-
         let area = Rect::new(0, 0, frame.width(), frame.height());
 
         match self.view {
@@ -388,6 +411,14 @@ impl Model for TuiApp {
             ActiveView::Queue => self.view_queue(area, frame),
             ActiveView::Library => self.view_library(area, frame),
         }
+
+        // Keep the terminal cursor hidden. The TextInput widget renders its
+        // own visual cursor via cell styling (reverse video / cursor color),
+        // so the terminal's blinking cursor is unnecessary. Requesting it
+        // causes artifacts: the runtime's altscreen presenter doesn't hide
+        // the cursor before emitting diff runs, so the visible cursor jumps
+        // across the screen as each run is written.
+        frame.set_cursor_visible(false);
     }
 
     fn subscriptions(&self) -> Vec<Box<dyn Subscription<Msg>>> {
@@ -455,8 +486,8 @@ impl TuiApp {
         }
     }
 
-    /// When search input is focused, Esc/Enter have special meaning;
-    /// all other keys go to the `TextInput` widget.
+    /// When search input is focused, Esc/Enter/Tab/arrows have special
+    /// meaning; all other keys go to the `TextInput` widget.
     fn dispatch_search_focused(&mut self, event: &Event) -> Cmd<Msg> {
         match event {
             Event::Key(k) if k.is_char('c') && k.modifiers.contains(Modifiers::CTRL) => Cmd::quit(),
@@ -466,6 +497,15 @@ impl TuiApp {
                 Cmd::none()
             }
             Event::Key(k) if k.code == KeyCode::Enter => self.submit_search(),
+            // Tab or arrow keys move focus from the input to the results list.
+            Event::Key(k)
+                if matches!(k.code, KeyCode::Tab | KeyCode::Down)
+                    && !self.search_entries.is_empty() =>
+            {
+                self.search_focused = false;
+                self.search_input.set_focused(false);
+                Cmd::none()
+            }
             _ => {
                 let before = self.search_input.value().to_string();
                 self.search_input.handle_event(event);
@@ -586,6 +626,7 @@ impl TuiApp {
             Msg::DaemonShutdown => {
                 self.error = Some("daemon shut down".to_string());
                 self.playback = None;
+                self.state_received_at = None;
                 Cmd::none()
             }
             Msg::CommandOk => {
@@ -636,15 +677,16 @@ impl TuiApp {
             | Msg::GotPlaylistTracks(_) => self.update_library_data(msg),
             Msg::Tick => {
                 self.tick += 1;
-                if let Some(ref mut state) = self.playback
-                    && state.status.is_playing()
+                if self
+                    .playback
+                    .as_ref()
+                    .is_some_and(|s| s.status.is_playing())
                 {
-                    state.progress += Duration::from_secs(1);
                     self.update_spectrum();
                 } else {
                     // Decay spectrum when paused
                     for v in &mut self.spectrum {
-                        *v *= 0.85;
+                        *v *= 0.95;
                     }
                 }
                 Cmd::none()
@@ -1002,56 +1044,45 @@ impl TuiApp {
     }
 
     fn update_playback_toggle(&mut self) -> Cmd<Msg> {
-        if let Some(ref mut state) = self.playback {
-            state.status = match state.status {
-                PlaybackStatus::Playing => PlaybackStatus::Paused,
-                PlaybackStatus::Paused => PlaybackStatus::Playing,
-            };
-        }
         self.bridge.cmd_fire_and_forget(Request::PlayPause)
     }
 
     fn update_volume(&mut self, up: bool) -> Cmd<Msg> {
-        if let Some(ref mut state) = self.playback {
-            state.volume = if up {
-                Self::volume_up(state.volume)
-            } else {
-                Self::volume_down(state.volume)
-            };
-        }
-        let volume = self.playback.as_ref().map_or(Volume::new(50), |s| s.volume);
+        let current = self.playback.as_ref().map_or(Volume::new(50), |s| s.volume);
+        let volume = if up {
+            Self::volume_up(current)
+        } else {
+            Self::volume_down(current)
+        };
         self.bridge.cmd_set_volume(volume)
     }
 
     fn update_shuffle(&mut self) -> Cmd<Msg> {
-        let shuffle = if let Some(ref mut state) = self.playback {
-            state.shuffle = match state.shuffle {
+        let shuffle = self
+            .playback
+            .as_ref()
+            .map_or(ShuffleState::Off, |s| match s.shuffle {
                 ShuffleState::Off => ShuffleState::On,
                 ShuffleState::On => ShuffleState::Off,
-            };
-            state.shuffle
-        } else {
-            ShuffleState::Off
-        };
+            });
         self.bridge
             .cmd_fire_and_forget(Request::SetShuffle { shuffle })
     }
 
     fn update_repeat(&mut self) -> Cmd<Msg> {
-        let mode = if let Some(ref mut state) = self.playback {
-            state.repeat = Self::next_repeat(state.repeat);
-            state.repeat
-        } else {
-            RepeatMode::Off
-        };
+        let mode = self
+            .playback
+            .as_ref()
+            .map_or(RepeatMode::Off, |s| Self::next_repeat(s.repeat));
         self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
     }
 
     /// Advance the simulated spectrum visualizer.
     fn update_spectrum(&mut self) {
         // Wrap tick to stay within f64 mantissa precision (u32 range).
-        let phase = (self.tick % 100_000) as u32;
-        let t = f64::from(phase) * 0.15;
+        // Scale phase so animation speed is independent of tick rate.
+        let phase = (self.tick % 6_000_000) as u32;
+        let t = f64::from(phase) * (0.15 / 60.0);
         let len = u32::try_from(self.spectrum.len()).unwrap_or(u32::MAX);
         for (i, v) in self.spectrum.iter_mut().enumerate() {
             let idx = u32::try_from(i).unwrap_or(u32::MAX);
@@ -1060,11 +1091,12 @@ impl TuiApp {
             let wave2 = (t * 1.3 + freq * 10.0).cos() * 0.3 + 0.3;
             let wave3 = (t * 0.7 + freq * 3.0).sin() * 0.2;
             let target = (wave1 + wave2 + wave3).clamp(0.0, 1.0);
-            // Smooth toward target with fast attack, slow decay
+            // Smooth toward target with fast attack, slow decay.
+            // Factors tuned for ~60fps tick rate.
             if target > *v {
-                *v += (target - *v) * 0.6;
-            } else {
                 *v += (target - *v) * 0.15;
+            } else {
+                *v += (target - *v) * 0.04;
             }
         }
     }
@@ -1122,15 +1154,18 @@ impl TuiApp {
 
                 render_track_info(state, chunks[0], frame);
 
-                // Progress bar
+                // Progress bar — use the local clock (synced to server)
+                // rather than the stored snapshot so the bar advances
+                // smoothly between server broadcasts.
+                let progress = self.display_progress();
                 let ratio = state.track.as_ref().map_or(0.0, |t| {
                     if t.duration.as_secs() == 0 {
                         0.0
                     } else {
-                        state.progress.as_secs_f64() / t.duration.as_secs_f64()
+                        progress.as_secs_f64() / t.duration.as_secs_f64()
                     }
                 });
-                let elapsed = format_duration(state.progress);
+                let elapsed = format_duration(progress);
                 let total = state
                     .track
                     .as_ref()
@@ -1274,7 +1309,7 @@ impl TuiApp {
         self.render_mini_status(chunks[3], frame);
 
         let help = if self.search_focused {
-            "Enter search  Esc cancel"
+            "Enter search  Tab/↓ results  Esc cancel"
         } else {
             "/ search  j/k navigate  Enter/␣ play  Esc back  q back"
         };
@@ -1671,7 +1706,7 @@ impl TuiApp {
         if let Some(ref state) = self.playback {
             let (icon, style) = match state.status {
                 PlaybackStatus::Playing => ("▶", theme::playing()),
-                PlaybackStatus::Paused => ("⏸", theme::paused()),
+                PlaybackStatus::Paused => ("||", theme::paused()),
             };
             let info = state
                 .track
@@ -1757,39 +1792,27 @@ fn render_track_info(state: &PlayState, area: Rect, frame: &mut Frame) {
 fn render_status_line(state: &PlayState, area: Rect, frame: &mut Frame) {
     let (icon, icon_style) = match state.status {
         PlaybackStatus::Playing => ("▶", theme::playing()),
-        PlaybackStatus::Paused => ("⏸", theme::paused()),
+        PlaybackStatus::Paused => ("||", theme::paused()),
     };
 
     let mut spans = vec![Span::styled(icon, icon_style), Span::raw("  ")];
 
-    let vol_icon = if state.volume.get() == 0 {
-        "🔇"
-    } else if state.volume.get() < 30 {
-        "🔈"
-    } else if state.volume.get() < 70 {
-        "🔉"
-    } else {
-        "🔊"
-    };
-    spans.push(Span::styled(
-        format!("{vol_icon} {}", state.volume),
-        theme::body(),
-    ));
+    spans.push(Span::styled(format!("vol {}", state.volume), theme::body()));
 
     if state.shuffle == ShuffleState::On {
         spans.push(Span::raw("  "));
-        spans.push(Span::styled("🔀 on", theme::active_badge()));
+        spans.push(Span::styled("shuffle", theme::active_badge()));
     }
 
     match state.repeat {
         RepeatMode::Off => {}
         RepeatMode::Track => {
             spans.push(Span::raw("  "));
-            spans.push(Span::styled("🔂 track", theme::active_badge()));
+            spans.push(Span::styled("repeat track", theme::active_badge()));
         }
         RepeatMode::Context => {
             spans.push(Span::raw("  "));
-            spans.push(Span::styled("🔁 all", theme::active_badge()));
+            spans.push(Span::styled("repeat all", theme::active_badge()));
         }
     }
 
@@ -1943,67 +1966,49 @@ mod tests {
     }
 
     #[test]
-    fn toggle_play_pause_flips_status() {
+    fn toggle_play_pause_does_not_mutate_local_state() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
 
+        // The TUI no longer applies optimistic state changes —
+        // the server is the sole authority.  Pressing toggle sends
+        // a command but does not touch self.playback.
         app.update(Msg::TogglePlayPause);
         assert_eq!(
             app.playback.as_ref().unwrap().status,
-            PlaybackStatus::Paused
-        );
-
-        app.update(Msg::TogglePlayPause);
-        assert_eq!(
-            app.playback.as_ref().unwrap().status,
-            PlaybackStatus::Playing
+            PlaybackStatus::Playing, // unchanged — was Playing, stays Playing
         );
     }
 
     #[test]
-    fn volume_up_increases_by_step() {
+    fn volume_helpers_clamp_correctly() {
+        assert_eq!(TuiApp::volume_up(Volume::new(75)).get(), 80);
+        assert_eq!(TuiApp::volume_up(Volume::new(98)).get(), 100);
+        assert_eq!(TuiApp::volume_down(Volume::new(2)).get(), 0);
+        assert_eq!(TuiApp::volume_down(Volume::new(50)).get(), 45);
+    }
+
+    #[test]
+    fn volume_update_does_not_mutate_local_state() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
         app.update(Msg::VolumeUp);
-        assert_eq!(app.playback.as_ref().unwrap().volume.get(), 80);
+        // Server is authority — local state unchanged until broadcast
+        assert_eq!(app.playback.as_ref().unwrap().volume.get(), 75);
     }
 
     #[test]
-    fn volume_clamps_at_100() {
-        let mut app = test_app();
-        let mut state = sample_play_state();
-        state.volume = Volume::new(98);
-        app.playback = Some(state);
-        app.update(Msg::VolumeUp);
-        assert_eq!(app.playback.as_ref().unwrap().volume.get(), 100);
-    }
-
-    #[test]
-    fn volume_clamps_at_0() {
-        let mut app = test_app();
-        let mut state = sample_play_state();
-        state.volume = Volume::new(2);
-        app.playback = Some(state);
-        app.update(Msg::VolumeDown);
-        assert_eq!(app.playback.as_ref().unwrap().volume.get(), 0);
-    }
-
-    #[test]
-    fn toggle_shuffle() {
+    fn shuffle_update_does_not_mutate_local_state() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
         app.update(Msg::ToggleShuffle);
-        assert_eq!(app.playback.as_ref().unwrap().shuffle, ShuffleState::On);
+        assert_eq!(app.playback.as_ref().unwrap().shuffle, ShuffleState::Off);
     }
 
     #[test]
-    fn cycle_repeat_mode() {
+    fn repeat_update_does_not_mutate_local_state() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
-        app.update(Msg::CycleRepeat);
-        assert_eq!(app.playback.as_ref().unwrap().repeat, RepeatMode::Context);
-        app.update(Msg::CycleRepeat);
-        assert_eq!(app.playback.as_ref().unwrap().repeat, RepeatMode::Track);
         app.update(Msg::CycleRepeat);
         assert_eq!(app.playback.as_ref().unwrap().repeat, RepeatMode::Off);
     }
@@ -2042,27 +2047,40 @@ mod tests {
     }
 
     #[test]
-    fn tick_advances_progress_when_playing() {
+    fn tick_does_not_mutate_stored_progress() {
         let mut app = test_app();
         app.playback = Some(sample_play_state());
+        app.state_received_at = Some(Instant::now());
         app.update(Msg::Tick);
+        // The stored progress is never mutated — display_progress()
+        // computes live progress on the fly from the server's
+        // snapshot + elapsed wall-clock time.
         assert_eq!(
             app.playback.as_ref().unwrap().progress,
-            Duration::from_secs(46)
+            Duration::from_secs(45),
         );
     }
 
     #[test]
-    fn tick_does_not_advance_when_paused() {
+    fn display_progress_advances_when_playing() {
+        let mut app = test_app();
+        app.playback = Some(sample_play_state());
+        app.state_received_at = Some(Instant::now() - Duration::from_secs(3));
+        // display_progress = stored 45s + 3s elapsed = ~48s
+        let progress = app.display_progress();
+        assert!(progress >= Duration::from_secs(48));
+        assert!(progress < Duration::from_secs(49));
+    }
+
+    #[test]
+    fn display_progress_frozen_when_paused() {
         let mut app = test_app();
         let mut state = sample_play_state();
         state.status = PlaybackStatus::Paused;
         app.playback = Some(state);
-        app.update(Msg::Tick);
-        assert_eq!(
-            app.playback.as_ref().unwrap().progress,
-            Duration::from_secs(45)
-        );
+        app.state_received_at = Some(Instant::now() - Duration::from_secs(10));
+        // Paused — display_progress should not add elapsed time.
+        assert_eq!(app.display_progress(), Duration::from_secs(45));
     }
 
     #[test]
@@ -2170,10 +2188,10 @@ mod tests {
     }
 
     #[test]
-    fn init_returns_task_command() {
+    fn init_returns_batch_command() {
         let mut app = test_app();
         let cmd = app.init();
-        assert!(matches!(cmd, Cmd::Task(..)));
+        assert!(matches!(cmd, Cmd::Batch(..)));
     }
 
     #[test]

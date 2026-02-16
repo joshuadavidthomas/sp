@@ -14,6 +14,7 @@ use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
+use crate::clock::PlaybackClock;
 use crate::handler;
 
 /// Handle a single client connection.
@@ -27,8 +28,10 @@ use crate::handler;
 pub(crate) async fn handle_connection<P>(
     stream: UnixStream,
     provider: Arc<P>,
+    event_tx: broadcast::Sender<Event>,
     event_rx: broadcast::Receiver<Event>,
     mut shutdown_rx: watch::Receiver<bool>,
+    clock: PlaybackClock,
 ) where
     P: PlaybackProvider + MusicProvider + LibraryProvider + 'static,
 {
@@ -62,7 +65,7 @@ pub(crate) async fn handle_connection<P>(
         tokio::select! {
             line = inbound_rx.recv() => {
                 match line {
-                    Some(line) => dispatch_line(&line, &*provider, &outbound_tx).await,
+                    Some(line) => dispatch_line(&line, &*provider, &outbound_tx, &clock, &event_tx).await,
                     None => break,
                 }
             }
@@ -79,13 +82,18 @@ pub(crate) async fn handle_connection<P>(
     let _ = tokio::join!(writer_task, event_task, reader_task);
 }
 
-async fn dispatch_line<P>(line: &str, provider: &P, outbound_tx: &mpsc::Sender<String>)
-where
+async fn dispatch_line<P>(
+    line: &str,
+    provider: &P,
+    outbound_tx: &mpsc::Sender<String>,
+    clock: &PlaybackClock,
+    event_tx: &broadcast::Sender<Event>,
+) where
     P: PlaybackProvider + MusicProvider + LibraryProvider,
 {
     match Message::from_line(line) {
         Ok(Message::Request { id, request }) => {
-            let response = handler::handle_request(&request, provider).await;
+            let response = handler::handle_request(&request, provider, clock, event_tx).await;
             let msg = Message::Response { id, response };
             match msg.to_line() {
                 Ok(line) => {

@@ -13,6 +13,7 @@ use rspotify::model::SimplifiedAlbum;
 use rspotify::model::SimplifiedArtist;
 use rspotify::model::SimplifiedPlaylist;
 use rspotify::model::SimplifiedTrack;
+use rspotify::prelude::Id;
 use sp_core::ActiveState;
 use sp_core::Album;
 use sp_core::AlbumId;
@@ -34,7 +35,7 @@ use sp_core::Volume;
 pub(crate) fn convert_full_track(track: &FullTrack) -> Track {
     let id = track.id.as_ref().map_or_else(
         || TrackId::new(String::new()),
-        |id| TrackId::new(id.to_string()),
+        |id| TrackId::new(id.id().to_string()),
     );
 
     Track {
@@ -53,7 +54,7 @@ pub(crate) fn convert_full_track(track: &FullTrack) -> Track {
 fn convert_simplified_artist(artist: &SimplifiedArtist) -> Artist {
     let id = artist.id.as_ref().map_or_else(
         || ArtistId::new(String::new()),
-        |id| ArtistId::new(id.to_string()),
+        |id| ArtistId::new(id.id().to_string()),
     );
 
     Artist {
@@ -65,7 +66,7 @@ fn convert_simplified_artist(artist: &SimplifiedArtist) -> Artist {
 pub(crate) fn convert_simplified_album(album: &SimplifiedAlbum) -> Album {
     let id = album.id.as_ref().map_or_else(
         || AlbumId::new(String::new()),
-        |id| AlbumId::new(id.to_string()),
+        |id| AlbumId::new(id.id().to_string()),
     );
 
     Album {
@@ -82,14 +83,14 @@ pub(crate) fn convert_simplified_album(album: &SimplifiedAlbum) -> Album {
 
 pub(crate) fn convert_full_artist(artist: &FullArtist) -> Artist {
     Artist {
-        id: ArtistId::new(artist.id.to_string()),
+        id: ArtistId::new(artist.id.id().to_string()),
         name: artist.name.clone(),
     }
 }
 
 pub(crate) fn convert_full_album(album: &FullAlbum) -> Album {
     Album {
-        id: AlbumId::new(album.id.to_string()),
+        id: AlbumId::new(album.id.id().to_string()),
         name: album.name.clone(),
         artists: album
             .artists
@@ -111,7 +112,7 @@ pub(crate) fn convert_simplified_track(
 ) -> Track {
     let id = track.id.as_ref().map_or_else(
         || TrackId::new(String::new()),
-        |id| TrackId::new(id.to_string()),
+        |id| TrackId::new(id.id().to_string()),
     );
 
     let album = track
@@ -141,7 +142,7 @@ pub(crate) fn convert_simplified_track(
 
 pub(crate) fn convert_simplified_playlist(playlist: &SimplifiedPlaylist) -> Playlist {
     Playlist {
-        id: PlaylistId::new(playlist.id.to_string()),
+        id: PlaylistId::new(playlist.id.id().to_string()),
         name: playlist.name.clone(),
         owner: playlist.owner.display_name.clone().unwrap_or_default(),
     }

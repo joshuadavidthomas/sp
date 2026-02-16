@@ -12,6 +12,8 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::ServerError;
+use crate::clock;
+use crate::clock::PlaybackClock;
 use crate::connection;
 use crate::pid::PidFile;
 
@@ -113,6 +115,18 @@ where
 
         tracing::info!("listening on {}", socket_path.display());
 
+        let clock = PlaybackClock::new();
+
+        // Background task: periodically poll the real provider so the
+        // clock corrects any drift (track advances, external clients, etc.).
+        let reconcile_task = tokio::spawn(clock::reconcile(
+            clock.clone(),
+            Arc::clone(&provider),
+            event_tx.clone(),
+            Duration::from_secs(5),
+            shutdown_rx.clone(),
+        ));
+
         let mut main_shutdown_rx = shutdown_rx.clone();
         let mut connections = JoinSet::new();
 
@@ -123,15 +137,19 @@ where
                         Ok((stream, _addr)) => {
                             tracing::debug!("accepted connection");
                             let provider = Arc::clone(&provider);
+                            let conn_event_tx = event_tx.clone();
                             let event_rx = event_tx.subscribe();
                             let conn_shutdown_rx = shutdown_rx.clone();
+                            let conn_clock = clock.clone();
 
                             connections.spawn(async move {
                                 connection::handle_connection(
                                     stream,
                                     provider,
+                                    conn_event_tx,
                                     event_rx,
                                     conn_shutdown_rx,
+                                    conn_clock,
                                 )
                                 .await;
                             });
@@ -152,6 +170,8 @@ where
                 }
             }
         }
+
+        reconcile_task.abort();
 
         // Notify connected clients, then close the broadcast channel so
         // event forwarders in each connection see Closed and stop.
