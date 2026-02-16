@@ -21,7 +21,6 @@ use ftui::StyleFlags;
 /// Style methods combine palette fields into [`Style`] values — call them in
 /// rendering code instead of constructing styles by hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)] // Unused until Step 3 wires all call sites to use &Theme
 pub struct Theme {
     // Background levels (darkest → lightest)
     /// Deepest background — behind everything, used for full-screen fills.
@@ -86,7 +85,6 @@ impl Default for Theme {
     }
 }
 
-#[allow(dead_code)] // Unused until Step 3 wires all call sites to use &Theme
 impl Theme {
     // Built-in theme constructors
 
@@ -426,148 +424,41 @@ impl Theme {
     }
 }
 
-// Legacy constants and free functions — kept for backward compatibility
-// until all call sites in app.rs are migrated to use `&Theme` methods
-// (Phase 4.5.1 Step 3). Delete this section after migration.
-
-pub const GREEN: PackedRgba = PackedRgba::rgb(30, 215, 96);
-pub const WHITE: PackedRgba = PackedRgba::rgb(255, 255, 255);
-pub const BRIGHT: PackedRgba = PackedRgba::rgb(230, 230, 230);
-pub const SECONDARY: PackedRgba = PackedRgba::rgb(170, 170, 170);
-pub const MUTED: PackedRgba = PackedRgba::rgb(100, 100, 100);
-pub const DIM: PackedRgba = PackedRgba::rgb(60, 60, 60);
-pub const ERROR: PackedRgba = PackedRgba::rgb(255, 85, 85);
-pub const HIGHLIGHT: PackedRgba = PackedRgba::rgba(30, 215, 96, 40);
-pub const YELLOW: PackedRgba = PackedRgba::rgb(255, 200, 60);
-
-pub const SPEC_LOW: PackedRgba = PackedRgba::rgb(30, 215, 96);
-pub const SPEC_HIGH: PackedRgba = PackedRgba::rgb(255, 100, 200);
-
-pub const DEBUG_BORDER: PackedRgba = PackedRgba::rgb(100, 100, 200);
-pub const DEBUG_LABEL: PackedRgba = PackedRgba::rgb(140, 140, 180);
-pub const DEBUG_VALUE: PackedRgba = PackedRgba::rgb(200, 200, 255);
-pub const DEBUG_WARN: PackedRgba = PackedRgba::rgb(255, 180, 60);
-
-#[must_use]
-pub fn track_name() -> Style {
-    Style::new().fg(WHITE).attrs(StyleFlags::BOLD)
-}
-
-#[must_use]
-pub fn artist() -> Style {
-    Style::new().fg(GREEN)
-}
-
-#[must_use]
-pub fn album() -> Style {
-    Style::new().fg(SECONDARY)
-}
-
-#[must_use]
-pub fn body() -> Style {
-    Style::new().fg(BRIGHT)
-}
-
-#[must_use]
-pub fn muted() -> Style {
-    Style::new().fg(MUTED)
-}
-
-#[must_use]
-pub fn help() -> Style {
-    Style::new().fg(DIM)
-}
-
-#[must_use]
-pub fn error() -> Style {
-    Style::new().fg(ERROR).attrs(StyleFlags::BOLD)
-}
-
-#[must_use]
-pub fn playing() -> Style {
-    Style::new().fg(GREEN).attrs(StyleFlags::BOLD)
-}
-
-#[must_use]
-pub fn paused() -> Style {
-    Style::new().fg(YELLOW)
-}
-
-#[must_use]
-pub fn border() -> Style {
-    Style::new().fg(DIM)
-}
-
-#[must_use]
-pub fn border_focused() -> Style {
-    Style::new().fg(GREEN)
-}
-
-#[must_use]
-pub fn list_selected() -> Style {
-    Style::new().fg(WHITE).bg(HIGHLIGHT).attrs(StyleFlags::BOLD)
-}
-
-#[must_use]
-pub fn list_normal() -> Style {
-    Style::new().fg(BRIGHT)
-}
-
-#[must_use]
-pub fn active_badge() -> Style {
-    Style::new().fg(GREEN).attrs(StyleFlags::BOLD)
-}
-
-#[must_use]
-pub fn search_header() -> Style {
-    Style::new().fg(GREEN).attrs(StyleFlags::BOLD)
-}
-
-#[must_use]
-pub fn progress_filled() -> Style {
-    Style::new().fg(GREEN).bg(DIM)
-}
-
-#[must_use]
-pub fn debug_border() -> Style {
-    Style::new().fg(DEBUG_BORDER)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn spotify_default_matches_legacy_constants() {
+    fn spotify_palette_has_expected_colors() {
         let t = Theme::spotify();
 
-        // Foregrounds match the legacy constants they replace
-        assert_eq!(t.fg_primary, WHITE);
-        assert_eq!(t.fg_secondary, BRIGHT);
-        assert_eq!(t.fg_muted, SECONDARY);
-        assert_eq!(t.fg_dim, MUTED);
-        assert_eq!(t.fg_disabled, DIM);
+        // Foregrounds — exact RGB values from the original hardcoded palette
+        assert_eq!(t.fg_primary, PackedRgba::rgb(255, 255, 255));
+        assert_eq!(t.fg_secondary, PackedRgba::rgb(230, 230, 230));
+        assert_eq!(t.fg_muted, PackedRgba::rgb(170, 170, 170));
+        assert_eq!(t.fg_dim, PackedRgba::rgb(100, 100, 100));
+        assert_eq!(t.fg_disabled, PackedRgba::rgb(60, 60, 60));
 
-        // Accent matches
-        assert_eq!(t.accent, GREEN);
-        assert_eq!(t.accent_warning, YELLOW);
-        assert_eq!(t.accent_error, ERROR);
+        // Accent — Spotify green
+        assert_eq!(t.accent, PackedRgba::rgb(30, 215, 96));
+        assert_eq!(t.accent_warning, PackedRgba::rgb(255, 200, 60));
+        assert_eq!(t.accent_error, PackedRgba::rgb(255, 85, 85));
 
-        // Highlight
-        assert_eq!(t.bg_highlight, HIGHLIGHT);
+        // Highlight — semi-transparent green
+        assert_eq!(t.bg_highlight, PackedRgba::rgba(30, 215, 96, 40));
 
-        // Music-specific
-        assert_eq!(t.progress_bar, GREEN);
-        assert_eq!(t.progress_bar_bg, DIM);
-        assert_eq!(t.spectrum_low, SPEC_LOW);
-        assert_eq!(t.spectrum_high, SPEC_HIGH);
-        assert_eq!(t.now_playing_indicator, GREEN);
+        // Music
+        assert_eq!(t.progress_bar, PackedRgba::rgb(30, 215, 96));
+        assert_eq!(t.progress_bar_bg, PackedRgba::rgb(60, 60, 60));
+        assert_eq!(t.spectrum_low, PackedRgba::rgb(30, 215, 96));
+        assert_eq!(t.spectrum_high, PackedRgba::rgb(255, 100, 200));
+        assert_eq!(t.now_playing_indicator, PackedRgba::rgb(30, 215, 96));
 
         // Debug
-        assert_eq!(t.debug_border_color, DEBUG_BORDER);
-        assert_eq!(t.debug_label, DEBUG_LABEL);
-        assert_eq!(t.debug_value, DEBUG_VALUE);
-        assert_eq!(t.debug_warn, DEBUG_WARN);
+        assert_eq!(t.debug_border_color, PackedRgba::rgb(100, 100, 200));
+        assert_eq!(t.debug_label, PackedRgba::rgb(140, 140, 180));
+        assert_eq!(t.debug_value, PackedRgba::rgb(200, 200, 255));
+        assert_eq!(t.debug_warn, PackedRgba::rgb(255, 180, 60));
     }
 
     #[test]
@@ -576,27 +467,38 @@ mod tests {
     }
 
     #[test]
-    fn style_methods_match_legacy_functions() {
+    fn style_methods_compose_palette_fields() {
         let t = Theme::spotify();
 
-        // Every style method should produce the same Style as the legacy function
-        assert_eq!(t.track_name(), track_name());
-        assert_eq!(t.artist(), artist());
-        assert_eq!(t.album(), album());
-        assert_eq!(t.body(), body());
-        assert_eq!(t.muted(), muted());
-        assert_eq!(t.help(), help());
-        assert_eq!(t.error(), error());
-        assert_eq!(t.playing(), playing());
-        assert_eq!(t.paused(), paused());
-        assert_eq!(t.border(), border());
-        assert_eq!(t.border_focused(), border_focused());
-        assert_eq!(t.list_selected(), list_selected());
-        assert_eq!(t.list_normal(), list_normal());
-        assert_eq!(t.active_badge(), active_badge());
-        assert_eq!(t.search_header(), search_header());
-        assert_eq!(t.progress_filled(), progress_filled());
-        assert_eq!(t.debug_border(), debug_border());
+        // track_name: primary fg + bold
+        assert_eq!(
+            t.track_name(),
+            Style::new().fg(t.fg_primary).attrs(StyleFlags::BOLD)
+        );
+        // artist: accent fg
+        assert_eq!(t.artist(), Style::new().fg(t.accent));
+        // album: muted fg
+        assert_eq!(t.album(), Style::new().fg(t.fg_muted));
+        // body: secondary fg
+        assert_eq!(t.body(), Style::new().fg(t.fg_secondary));
+        // error: accent_error + bold
+        assert_eq!(
+            t.error(),
+            Style::new().fg(t.accent_error).attrs(StyleFlags::BOLD)
+        );
+        // list_selected: primary + highlight bg + bold
+        assert_eq!(
+            t.list_selected(),
+            Style::new()
+                .fg(t.fg_primary)
+                .bg(t.bg_highlight)
+                .attrs(StyleFlags::BOLD)
+        );
+        // progress_filled: progress_bar fg + progress_bar_bg bg
+        assert_eq!(
+            t.progress_filled(),
+            Style::new().fg(t.progress_bar).bg(t.progress_bar_bg)
+        );
     }
 
     #[test]

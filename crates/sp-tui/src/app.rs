@@ -233,6 +233,8 @@ pub struct TuiApp {
     error: Option<String>,
     /// Bridge for daemon communication.
     bridge: DaemonBridge,
+    /// Active color theme.
+    theme: theme::Theme,
     /// Search text input.
     search_input: TextInput,
     /// Whether the search input is focused (accepting keystrokes).
@@ -316,11 +318,13 @@ impl TuiApp {
     /// Create a new TUI app connected to the daemon at `socket_path`.
     #[must_use]
     pub fn new(socket_path: PathBuf, handle: Handle) -> Self {
+        let theme = theme::Theme::default();
         Self {
             playback: None,
             view: ActiveView::NowPlaying,
             error: None,
             bridge: DaemonBridge::new(socket_path, handle),
+            theme,
             search_input: TextInput::new(),
             search_focused: false,
             search_results: SearchResults::default(),
@@ -351,7 +355,7 @@ impl TuiApp {
             spectrum_pending: VecDeque::new(),
             #[allow(clippy::cast_precision_loss)] // 32 bands always fits in f64
             spectrum_colors: (0..NUM_SPECTRUM_BANDS)
-                .map(|i| spectrum_color(i as f64 / NUM_SPECTRUM_BANDS as f64))
+                .map(|i| theme.spectrum_color(i as f64 / NUM_SPECTRUM_BANDS as f64))
                 .collect(),
             spectrum_painter: RefCell::new(Painter::new(0, 0, Mode::Braille)),
             search_generation: 0,
@@ -1325,7 +1329,7 @@ impl TuiApp {
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .title(" Now Playing ")
-            .style(theme::border());
+            .style(self.theme.border());
         let inner = outer.inner(area);
         outer.render(area, frame);
 
@@ -1337,11 +1341,11 @@ impl TuiApp {
             None => {
                 if let Some(ref err) = self.error {
                     Paragraph::new(format!("⚠ {err}"))
-                        .style(theme::error())
+                        .style(self.theme.error())
                         .render(inner, frame);
                 } else {
                     Paragraph::new("Connecting…")
-                        .style(theme::muted())
+                        .style(self.theme.muted())
                         .render(inner, frame);
                 }
             }
@@ -1372,7 +1376,7 @@ impl TuiApp {
                     })
                     .split(inner);
 
-                render_track_info(state, chunks[0], frame);
+                render_track_info(state, &self.theme, chunks[0], frame);
 
                 // Progress bar — use the local clock (synced to server)
                 // rather than the stored snapshot so the bar advances
@@ -1394,11 +1398,11 @@ impl TuiApp {
                 ProgressBar::new()
                     .ratio(ratio.clamp(0.0, 1.0))
                     .label(&label)
-                    .style(Style::new().fg(theme::BRIGHT))
-                    .gauge_style(theme::progress_filled())
+                    .style(Style::new().fg(self.theme.fg_secondary))
+                    .gauge_style(self.theme.progress_filled())
                     .render(chunks[2], frame);
 
-                render_status_line(state, chunks[3], frame);
+                render_status_line(state, &self.theme, chunks[3], frame);
 
                 if has_spectrum && chunks[5].height >= 2 {
                     self.render_spectrum(chunks[5], frame);
@@ -1406,6 +1410,7 @@ impl TuiApp {
 
                 render_help_line(
                     "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  q quit",
+                    &self.theme,
                     chunks[6],
                     frame,
                 );
@@ -1419,7 +1424,7 @@ impl TuiApp {
         let block = Block::new()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .style(Style::new().fg(theme::DIM));
+            .style(Style::new().fg(self.theme.fg_disabled));
         let inner = block.inner(area);
         block.render(area, frame);
 
@@ -1456,7 +1461,7 @@ impl TuiApp {
         }
 
         CanvasRef::from_painter(&painter)
-            .style(Style::new().fg(theme::GREEN))
+            .style(Style::new().fg(self.theme.accent))
             .render(inner, frame);
     }
 
@@ -1466,9 +1471,9 @@ impl TuiApp {
             .border_type(BorderType::Rounded)
             .title(" Search ")
             .style(if self.search_focused {
-                theme::border_focused()
+                self.theme.border_focused()
             } else {
-                theme::border()
+                self.theme.border()
             });
         let inner = outer.inner(area);
         outer.render(area, frame);
@@ -1489,10 +1494,10 @@ impl TuiApp {
 
         let mut input = self.search_input.clone();
         input = input
-            .with_style(Style::new().fg(theme::WHITE))
-            .with_cursor_style(Style::new().fg(theme::GREEN))
+            .with_style(Style::new().fg(self.theme.fg_primary))
+            .with_cursor_style(Style::new().fg(self.theme.accent))
             .with_placeholder("Search…")
-            .with_placeholder_style(theme::muted());
+            .with_placeholder_style(self.theme.muted());
         input.render(chunks[0], frame);
 
         if self.search_entries.is_empty() {
@@ -1502,7 +1507,7 @@ impl TuiApp {
                 "No results"
             };
             Paragraph::new(msg)
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(chunks[2], frame);
         } else {
             let items: Vec<ListItem> = self
@@ -1510,7 +1515,7 @@ impl TuiApp {
                 .iter()
                 .map(|entry| match entry {
                     SearchEntry::Header(label) => {
-                        ListItem::new(Line::from(Span::styled(label, theme::search_header())))
+                        ListItem::new(Line::from(Span::styled(label, self.theme.search_header())))
                     }
                     SearchEntry::Track { display, .. }
                     | SearchEntry::Album { display }
@@ -1520,8 +1525,8 @@ impl TuiApp {
                 .collect();
 
             let list = List::new(items)
-                .style(theme::list_normal())
-                .highlight_style(theme::list_selected())
+                .style(self.theme.list_normal())
+                .highlight_style(self.theme.list_selected())
                 .highlight_symbol("▶ ");
 
             let mut state = self.search_list_state.clone();
@@ -1535,7 +1540,7 @@ impl TuiApp {
         } else {
             "/ search  j/k navigate  Enter/␣ play  Esc back  q back"
         };
-        render_help_line(help, chunks[4], frame);
+        render_help_line(help, &self.theme, chunks[4], frame);
         self.render_error(inner, frame);
     }
 
@@ -1544,7 +1549,7 @@ impl TuiApp {
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .title(" Devices ")
-            .style(theme::border());
+            .style(self.theme.border());
         let inner = outer.inner(area);
         outer.render(area, frame);
 
@@ -1562,7 +1567,7 @@ impl TuiApp {
 
         if self.devices.is_empty() {
             Paragraph::new("No devices found")
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(chunks[0], frame);
         } else {
             let items: Vec<ListItem> = self
@@ -1583,8 +1588,8 @@ impl TuiApp {
                 .collect();
 
             let list = List::new(items)
-                .style(theme::list_normal())
-                .highlight_style(theme::list_selected())
+                .style(self.theme.list_normal())
+                .highlight_style(self.theme.list_selected())
                 .highlight_symbol("▶ ");
 
             let mut state = self.device_list_state.clone();
@@ -1594,6 +1599,7 @@ impl TuiApp {
         self.render_mini_status(chunks[1], frame);
         render_help_line(
             "j/k navigate  Enter/␣ transfer  Esc back  q back",
+            &self.theme,
             chunks[2],
             frame,
         );
@@ -1605,7 +1611,7 @@ impl TuiApp {
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .title(" Queue ")
-            .style(theme::border());
+            .style(self.theme.border());
         let inner = outer.inner(area);
         outer.render(area, frame);
 
@@ -1623,7 +1629,7 @@ impl TuiApp {
 
         if self.queue_tracks.is_empty() {
             Paragraph::new("Queue is empty")
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(chunks[0], frame);
         } else {
             let items: Vec<ListItem> = self
@@ -1640,8 +1646,8 @@ impl TuiApp {
                 .collect();
 
             let list = List::new(items)
-                .style(theme::list_normal())
-                .highlight_style(theme::list_selected())
+                .style(self.theme.list_normal())
+                .highlight_style(self.theme.list_selected())
                 .highlight_symbol("▶ ");
 
             let mut state = self.queue_list_state.clone();
@@ -1651,6 +1657,7 @@ impl TuiApp {
         self.render_mini_status(chunks[1], frame);
         render_help_line(
             "j/k navigate  Enter/␣ play  Esc back  q back",
+            &self.theme,
             chunks[2],
             frame,
         );
@@ -1664,7 +1671,7 @@ impl TuiApp {
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .title(title_display.as_str())
-            .style(theme::border());
+            .style(self.theme.border());
         let inner = outer.inner(area);
         outer.render(area, frame);
 
@@ -1688,27 +1695,27 @@ impl TuiApp {
                 Span::styled(
                     " 1 Tracks ",
                     if self.library_view == LibraryView::SavedTracks {
-                        theme::active_badge()
+                        self.theme.active_badge()
                     } else {
-                        theme::body()
+                        self.theme.body()
                     },
                 ),
                 Span::raw("  "),
                 Span::styled(
                     " 2 Albums ",
                     if self.library_view == LibraryView::SavedAlbums {
-                        theme::active_badge()
+                        self.theme.active_badge()
                     } else {
-                        theme::body()
+                        self.theme.body()
                     },
                 ),
                 Span::raw("  "),
                 Span::styled(
                     " 3 Playlists ",
                     if self.library_view == LibraryView::SavedPlaylists {
-                        theme::active_badge()
+                        self.theme.active_badge()
                     } else {
-                        theme::body()
+                        self.theme.body()
                     },
                 ),
             ];
@@ -1717,7 +1724,7 @@ impl TuiApp {
             // Show breadcrumb trail
             let crumb_text = self.library_breadcrumb_text();
             Paragraph::new(crumb_text)
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(chunks[0], frame);
         }
 
@@ -1749,7 +1756,7 @@ impl TuiApp {
             }
             LibraryView::ArtistAlbums { .. } => "j/k navigate  Enter/␣ open  h/⌫ back  q back",
         };
-        render_help_line(help, chunks[4], frame);
+        render_help_line(help, &self.theme, chunks[4], frame);
         self.render_error(inner, frame);
     }
 
@@ -1781,7 +1788,7 @@ impl TuiApp {
                 _ => "No items",
             };
             Paragraph::new(msg)
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(area, frame);
             return;
         }
@@ -1800,8 +1807,8 @@ impl TuiApp {
             .collect();
 
         let list = List::new(items)
-            .style(theme::list_normal())
-            .highlight_style(theme::list_selected())
+            .style(self.theme.list_normal())
+            .highlight_style(self.theme.list_selected())
             .highlight_symbol("▶ ");
 
         // Split area to show pagination info below the list.
@@ -1819,7 +1826,7 @@ impl TuiApp {
                 self.library_tracks_total
             );
             Paragraph::new(info)
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(split[1], frame);
         } else {
             let mut state = self.library_tracks_list_state.clone();
@@ -1835,7 +1842,7 @@ impl TuiApp {
                 _ => "No items",
             };
             Paragraph::new(msg)
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(area, frame);
             return;
         }
@@ -1854,8 +1861,8 @@ impl TuiApp {
             .collect();
 
         let list = List::new(items)
-            .style(theme::list_normal())
-            .highlight_style(theme::list_selected())
+            .style(self.theme.list_normal())
+            .highlight_style(self.theme.list_selected())
             .highlight_symbol("▶ ");
 
         if self.library_albums.len() < self.library_albums_total as usize {
@@ -1872,7 +1879,7 @@ impl TuiApp {
                 self.library_albums_total
             );
             Paragraph::new(info)
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(split[1], frame);
         } else {
             let mut state = self.library_albums_list_state.clone();
@@ -1883,7 +1890,7 @@ impl TuiApp {
     fn render_library_playlists(&self, area: Rect, frame: &mut Frame) {
         if self.library_playlists.is_empty() {
             Paragraph::new("No saved playlists")
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(area, frame);
             return;
         }
@@ -1898,8 +1905,8 @@ impl TuiApp {
             .collect();
 
         let list = List::new(items)
-            .style(theme::list_normal())
-            .highlight_style(theme::list_selected())
+            .style(self.theme.list_normal())
+            .highlight_style(self.theme.list_selected())
             .highlight_symbol("▶ ");
 
         if self.library_playlists.len() < self.library_playlists_total as usize {
@@ -1916,7 +1923,7 @@ impl TuiApp {
                 self.library_playlists_total
             );
             Paragraph::new(info)
-                .style(theme::muted())
+                .style(self.theme.muted())
                 .render(split[1], frame);
         } else {
             let mut state = self.library_playlists_list_state.clone();
@@ -1927,8 +1934,8 @@ impl TuiApp {
     fn render_mini_status(&self, area: Rect, frame: &mut Frame) {
         if let Some(ref state) = self.playback {
             let (icon, style) = match state.status {
-                PlaybackStatus::Playing => ("▶", theme::playing()),
-                PlaybackStatus::Paused => ("||", theme::paused()),
+                PlaybackStatus::Playing => ("▶", self.theme.playing()),
+                PlaybackStatus::Paused => ("||", self.theme.paused()),
             };
             let info = state
                 .track
@@ -1940,7 +1947,7 @@ impl TuiApp {
             let line = Line::from_spans([
                 Span::styled(icon, style),
                 Span::raw(" "),
-                Span::styled(info, theme::body()),
+                Span::styled(info, self.theme.body()),
             ]);
             Paragraph::new(line).render(area, frame);
         }
@@ -1952,7 +1959,7 @@ impl TuiApp {
             if y >= area.y {
                 let err_area = Rect::new(area.x, y, area.width, 1);
                 Paragraph::new(format!("⚠ {err}"))
-                    .style(theme::error())
+                    .style(self.theme.error())
                     .render(err_area, frame);
             }
         }
@@ -1960,6 +1967,7 @@ impl TuiApp {
 
     /// Render the debug overlay by writing cells directly to the buffer.
     /// Zero heap allocations — all formatting uses a stack buffer.
+    #[allow(clippy::too_many_lines)]
     fn render_debug_overlay(&self, area: Rect, frame: &mut Frame) {
         let panel_w: u16 = 40;
         let panel_h: u16 = 12;
@@ -1977,7 +1985,7 @@ impl TuiApp {
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .title(" Debug (F1) ")
-            .style(theme::debug_border());
+            .style(self.theme.debug_border());
         let panel_area = Rect::new(x0, y0, panel_w, panel_h);
         for y in y0..y0.saturating_add(panel_h) {
             for x in x0..x0.saturating_add(panel_w) {
@@ -1991,7 +1999,14 @@ impl TuiApp {
         let stats = &self.debug_stats;
 
         // FPS
-        write_label(&mut frame.buffer, inner_x, row, "FPS: ", inner_w);
+        write_label(
+            &mut frame.buffer,
+            inner_x,
+            row,
+            "FPS: ",
+            &self.theme,
+            inner_w,
+        );
         fmt.clear();
         let _ = write!(fmt, "{}", stats.fps);
         write_value(
@@ -1999,6 +2014,7 @@ impl TuiApp {
             inner_x + 5,
             row,
             fmt.as_str(),
+            &self.theme,
             inner_w.saturating_sub(5),
         );
         row += 1;
@@ -2011,23 +2027,38 @@ impl TuiApp {
             ActiveView::Queue => "Queue",
             ActiveView::Library => "Library",
         };
-        write_label(&mut frame.buffer, inner_x, row, "View: ", inner_w);
+        write_label(
+            &mut frame.buffer,
+            inner_x,
+            row,
+            "View: ",
+            &self.theme,
+            inner_w,
+        );
         write_value(
             &mut frame.buffer,
             inner_x + 6,
             row,
             view_name,
+            &self.theme,
             inner_w.saturating_sub(6),
         );
         row += 1;
 
         // Degradation
         let deg = frame.degradation;
-        write_label(&mut frame.buffer, inner_x, row, "Degradation: ", inner_w);
+        write_label(
+            &mut frame.buffer,
+            inner_x,
+            row,
+            "Degradation: ",
+            &self.theme,
+            inner_w,
+        );
         let deg_color = if deg.is_full() {
-            theme::DEBUG_VALUE
+            self.theme.debug_value
         } else {
-            theme::DEBUG_WARN
+            self.theme.debug_warn
         };
         write_colored(
             &mut frame.buffer,
@@ -2039,7 +2070,15 @@ impl TuiApp {
         );
         row += 1;
 
-        row = render_debug_budget(&mut frame.buffer, &mut fmt, stats, inner_x, row, inner_w);
+        row = render_debug_budget(
+            &mut frame.buffer,
+            &mut fmt,
+            stats,
+            &self.theme,
+            inner_x,
+            row,
+            inner_w,
+        );
 
         // Spectrum buffer size
         if let Ok(painter) = self.spectrum_painter.try_borrow() {
@@ -2047,7 +2086,14 @@ impl TuiApp {
             if pw > 0 && ph > 0 {
                 fmt.clear();
                 let _ = write!(fmt, "Spectrum: {pw}x{ph} sub-px");
-                write_value(&mut frame.buffer, inner_x, row, fmt.as_str(), inner_w);
+                write_value(
+                    &mut frame.buffer,
+                    inner_x,
+                    row,
+                    fmt.as_str(),
+                    &self.theme,
+                    inner_w,
+                );
             }
         }
     }
@@ -2058,12 +2104,13 @@ fn render_debug_budget(
     buf: &mut ftui::Buffer,
     fmt: &mut StackFmt,
     stats: &DebugStats,
+    theme: &theme::Theme,
     x: u16,
     mut row: u16,
     w: u16,
 ) -> u16 {
     if !stats.has_budget {
-        write_label(buf, x, row, "Budget: no data yet", w);
+        write_label(buf, x, row, "Budget: no data yet", theme, w);
         return row + 1;
     }
 
@@ -2071,28 +2118,28 @@ fn render_debug_budget(
     let budget_ms = stats.budget_us / 1000.0;
     let over = frame_ms > budget_ms;
 
-    write_label(buf, x, row, "Frame: ", w);
+    write_label(buf, x, row, "Frame: ", theme, w);
     fmt.clear();
     let _ = write!(fmt, "{frame_ms:.2}ms / {budget_ms:.1}ms");
     let color = if over {
-        theme::DEBUG_WARN
+        theme.debug_warn
     } else {
-        theme::DEBUG_VALUE
+        theme.debug_value
     };
     write_colored(buf, x + 7, row, fmt.as_str(), color, w.saturating_sub(7));
     row += 1;
 
     fmt.clear();
     let _ = write!(fmt, "PID: {:.3}  E: {:.2}", stats.pid_output, stats.e_value);
-    write_value(buf, x, row, fmt.as_str(), w);
+    write_value(buf, x, row, fmt.as_str(), theme, w);
     row += 1;
 
     let decision_str = stats.decision.as_str();
     let decision_color = match stats.decision {
-        ftui::render::budget::BudgetDecision::Hold => theme::DEBUG_VALUE,
-        _ => theme::DEBUG_WARN,
+        ftui::render::budget::BudgetDecision::Hold => theme.debug_value,
+        _ => theme.debug_warn,
     };
-    write_label(buf, x, row, "Decision: ", w);
+    write_label(buf, x, row, "Decision: ", theme, w);
     write_colored(
         buf,
         x + 10,
@@ -2104,13 +2151,13 @@ fn render_debug_budget(
     row += 1;
 
     if stats.in_warmup {
-        write_label(buf, x, row, "  (e-process warming up)", w);
+        write_label(buf, x, row, "  (e-process warming up)", theme, w);
         row += 1;
     }
 
     fmt.clear();
     let _ = write!(fmt, "Frame #{}", stats.frame_idx);
-    write_label(buf, x, row, fmt.as_str(), w);
+    write_label(buf, x, row, fmt.as_str(), theme, w);
     row + 1
 }
 
@@ -2140,7 +2187,7 @@ fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
     state.select(Some(next));
 }
 
-fn render_track_info(state: &PlayState, area: Rect, frame: &mut Frame) {
+fn render_track_info(state: &PlayState, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
     let rows = Flex::vertical()
         .constraints([
             Constraint::Fixed(1),
@@ -2152,44 +2199,44 @@ fn render_track_info(state: &PlayState, area: Rect, frame: &mut Frame) {
     match state.track {
         Some(ref track) => {
             let artists = format_artists(&track.artists);
-            Paragraph::new(Line::from(Span::styled(&track.name, theme::track_name())))
+            Paragraph::new(Line::from(Span::styled(&track.name, theme.track_name())))
                 .render(rows[0], frame);
-            Paragraph::new(Line::from(Span::styled(&artists, theme::artist())))
+            Paragraph::new(Line::from(Span::styled(&artists, theme.artist())))
                 .render(rows[1], frame);
-            Paragraph::new(Line::from(Span::styled(&track.album.name, theme::album())))
+            Paragraph::new(Line::from(Span::styled(&track.album.name, theme.album())))
                 .render(rows[2], frame);
         }
         None => {
-            Paragraph::new(Line::from(Span::styled("No track", theme::muted())))
+            Paragraph::new(Line::from(Span::styled("No track", theme.muted())))
                 .render(rows[0], frame);
         }
     }
 }
 
-fn render_status_line(state: &PlayState, area: Rect, frame: &mut Frame) {
+fn render_status_line(state: &PlayState, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
     let (icon, icon_style) = match state.status {
-        PlaybackStatus::Playing => ("▶", theme::playing()),
-        PlaybackStatus::Paused => ("||", theme::paused()),
+        PlaybackStatus::Playing => ("▶", theme.playing()),
+        PlaybackStatus::Paused => ("||", theme.paused()),
     };
 
     let mut spans = vec![Span::styled(icon, icon_style), Span::raw("  ")];
 
-    spans.push(Span::styled(format!("vol {}", state.volume), theme::body()));
+    spans.push(Span::styled(format!("vol {}", state.volume), theme.body()));
 
     if state.shuffle == ShuffleState::On {
         spans.push(Span::raw("  "));
-        spans.push(Span::styled("shuffle", theme::active_badge()));
+        spans.push(Span::styled("shuffle", theme.active_badge()));
     }
 
     match state.repeat {
         RepeatMode::Off => {}
         RepeatMode::Track => {
             spans.push(Span::raw("  "));
-            spans.push(Span::styled("repeat track", theme::active_badge()));
+            spans.push(Span::styled("repeat track", theme.active_badge()));
         }
         RepeatMode::Context => {
             spans.push(Span::raw("  "));
-            spans.push(Span::styled("repeat all", theme::active_badge()));
+            spans.push(Span::styled("repeat all", theme.active_badge()));
         }
     }
 
@@ -2197,10 +2244,8 @@ fn render_status_line(state: &PlayState, area: Rect, frame: &mut Frame) {
     Paragraph::new(line).render(area, frame);
 }
 
-fn render_help_line(text: &str, area: Rect, frame: &mut Frame) {
-    Paragraph::new(text)
-        .style(theme::help())
-        .render(area, frame);
+fn render_help_line(text: &str, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
+    Paragraph::new(text).style(theme.help()).render(area, frame);
 }
 
 /// Clamp and round an `f64` into an `i32` range.
@@ -2252,13 +2297,27 @@ impl std::fmt::Write for StackFmt {
 }
 
 /// Write a label string directly to the buffer in the debug label color.
-fn write_label(buf: &mut ftui::Buffer, x: u16, y: u16, text: &str, max_w: u16) {
-    write_colored(buf, x, y, text, theme::DEBUG_LABEL, max_w);
+fn write_label(
+    buf: &mut ftui::Buffer,
+    x: u16,
+    y: u16,
+    text: &str,
+    theme: &theme::Theme,
+    max_w: u16,
+) {
+    write_colored(buf, x, y, text, theme.debug_label, max_w);
 }
 
 /// Write a value string directly to the buffer in the debug value color.
-fn write_value(buf: &mut ftui::Buffer, x: u16, y: u16, text: &str, max_w: u16) {
-    write_colored(buf, x, y, text, theme::DEBUG_VALUE, max_w);
+fn write_value(
+    buf: &mut ftui::Buffer,
+    x: u16,
+    y: u16,
+    text: &str,
+    theme: &theme::Theme,
+    max_w: u16,
+) {
+    write_colored(buf, x, y, text, theme.debug_value, max_w);
 }
 
 /// Write a string directly into the cell buffer — no widget overhead.
@@ -2277,23 +2336,6 @@ fn write_colored(
         }
         buf.set(col, y, ftui::Cell::from_char(ch).with_fg(fg));
     }
-}
-
-/// Interpolate between the spectrum low and high colors.
-fn spectrum_color(frac: f64) -> ftui::PackedRgba {
-    let inv = 1.0 - frac;
-    let red = (f64::from(theme::SPEC_LOW.r()) * inv + f64::from(theme::SPEC_HIGH.r()) * frac)
-        .round()
-        .clamp(0.0, 255.0);
-    let green = (f64::from(theme::SPEC_LOW.g()) * inv + f64::from(theme::SPEC_HIGH.g()) * frac)
-        .round()
-        .clamp(0.0, 255.0);
-    let blue = (f64::from(theme::SPEC_LOW.b()) * inv + f64::from(theme::SPEC_HIGH.b()) * frac)
-        .round()
-        .clamp(0.0, 255.0);
-    // SAFETY: clamped to 0..=255 above
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    ftui::PackedRgba::rgb(red as u8, green as u8, blue as u8)
 }
 
 fn usize_to_u32(val: usize) -> u32 {

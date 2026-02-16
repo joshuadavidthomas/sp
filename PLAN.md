@@ -736,21 +736,21 @@ just the data structure and a `spotify()` constructor.
 Prove the palette works across aesthetics. Each theme is a `Theme`
 constructor — no file loading yet.
 
-- [ ] `Theme::catppuccin_mocha()` — pastel on warm dark
-- [ ] `Theme::nord()` — muted blue/cyan on dark slate
-- [ ] `Theme::high_contrast()` — pure white/black with bold accent
-- [ ] Verify each theme preserves the color-as-weight hierarchy
+- [x] `Theme::catppuccin_mocha()` — pastel on warm dark
+- [x] `Theme::nord()` — muted blue/cyan on dark slate
+- [x] `Theme::high_contrast()` — pure white/black with bold accent
+- [x] Verify each theme preserves the color-as-weight hierarchy
   (primary > secondary > muted > dim must hold across all themes)
 
 #### Step 3: Wire into the app
 
 Replace hardcoded colors. Every render path goes through `&Theme`.
 
-- [ ] Store active `Theme` in `TuiApp`
-- [ ] Refactor all 68 call sites from `theme::border()` to
+- [x] Store active `Theme` in `TuiApp`
+- [x] Refactor all 71 call sites from `theme::border()` to
   `self.theme.border()` (or `theme.border()` in view helpers)
-- [ ] Remove old `const` colors and free functions from `theme.rs`
-- [ ] Spectrum gradient recomputed from `theme.spectrum_low` /
+- [x] Remove old `const` colors and free functions from `theme.rs`
+- [x] Spectrum gradient recomputed from `theme.spectrum_low` /
   `theme.spectrum_high`
 
 #### Step 4: Theme switching and persistence
