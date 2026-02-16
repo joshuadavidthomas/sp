@@ -636,6 +636,9 @@ impl TuiApp {
 
             Msg::ToggleDebug => {
                 self.show_debug = !self.show_debug;
+                if self.show_debug {
+                    self.debug_stats = DebugStats::default();
+                }
                 Cmd::none()
             }
 
@@ -1641,19 +1644,19 @@ impl TuiApp {
         self.render_error(inner, frame);
     }
 
-    fn library_title(&self) -> String {
+    fn library_title(&self) -> &str {
         match &self.library_view {
             LibraryView::SavedTracks | LibraryView::SavedAlbums | LibraryView::SavedPlaylists => {
-                "Library".to_string()
+                "Library"
             }
-            LibraryView::AlbumTracks { album_name, .. } => album_name.clone(),
-            LibraryView::ArtistAlbums { artist_name, .. } => artist_name.clone(),
-            LibraryView::PlaylistTracks { playlist_name, .. } => playlist_name.clone(),
+            LibraryView::AlbumTracks { album_name, .. } => album_name,
+            LibraryView::ArtistAlbums { artist_name, .. } => artist_name,
+            LibraryView::PlaylistTracks { playlist_name, .. } => playlist_name,
         }
     }
 
     fn library_breadcrumb_text(&self) -> String {
-        let mut parts = vec!["Library".to_string()];
+        let mut parts: Vec<&str> = vec!["Library"];
         for crumb in &self.library_breadcrumb {
             parts.push(library_view_label(&crumb.view));
         }
@@ -2002,14 +2005,14 @@ fn render_debug_budget(
     row + 1
 }
 
-fn library_view_label(view: &LibraryView) -> String {
+fn library_view_label(view: &LibraryView) -> &str {
     match view {
-        LibraryView::SavedTracks => "Tracks".to_string(),
-        LibraryView::SavedAlbums => "Albums".to_string(),
-        LibraryView::SavedPlaylists => "Playlists".to_string(),
-        LibraryView::AlbumTracks { album_name, .. } => album_name.clone(),
-        LibraryView::ArtistAlbums { artist_name, .. } => artist_name.clone(),
-        LibraryView::PlaylistTracks { playlist_name, .. } => playlist_name.clone(),
+        LibraryView::SavedTracks => "Tracks",
+        LibraryView::SavedAlbums => "Albums",
+        LibraryView::SavedPlaylists => "Playlists",
+        LibraryView::AlbumTracks { album_name, .. } => album_name,
+        LibraryView::ArtistAlbums { artist_name, .. } => artist_name,
+        LibraryView::PlaylistTracks { playlist_name, .. } => playlist_name,
     }
 }
 
@@ -2100,7 +2103,6 @@ fn f64_to_i32(val: f64, min: i32, max: i32) -> i32 {
     result
 }
 
-/// Interpolate between the spectrum low and high colors.
 // Stack-allocated formatter for the debug overlay. 128 bytes is enough
 // for any single line we render (longest is ~50 chars).
 struct StackFmt {
@@ -2121,8 +2123,10 @@ impl StackFmt {
     }
 
     fn as_str(&self) -> &str {
-        // All writes come from fmt::Display impls on numbers and &str,
-        // which always produce valid UTF-8.
+        // All callers write ASCII (numbers and static labels), so the
+        // buffer is always valid UTF-8. The fallback handles the
+        // theoretical case where a multi-byte char is truncated at the
+        // buffer boundary.
         std::str::from_utf8(&self.buf[..self.len]).unwrap_or("?")
     }
 }
@@ -2166,6 +2170,7 @@ fn write_colored(
     }
 }
 
+/// Interpolate between the spectrum low and high colors.
 fn spectrum_color(frac: f64) -> ftui::PackedRgba {
     let inv = 1.0 - frac;
     let red = (f64::from(theme::SPEC_LOW.r()) * inv + f64::from(theme::SPEC_HIGH.r()) * frac)
