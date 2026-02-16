@@ -2093,7 +2093,6 @@ mod tests {
                 id: PlaylistId::new("pl1".to_string()),
                 name: "Result Playlist".to_string(),
                 owner: "owner".to_string(),
-                tracks: vec![],
             }],
         }
     }
@@ -2465,7 +2464,6 @@ mod tests {
             id: PlaylistId::new("pl1".to_string()),
             name: "Test Playlist".to_string(),
             owner: "testuser".to_string(),
-            tracks: vec![],
         }
     }
 

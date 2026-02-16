@@ -38,7 +38,6 @@ pub struct Playlist {
     pub id: PlaylistId,
     pub name: String,
     pub owner: String,
-    pub tracks: Vec<Track>,
 }
 
 /// Aggregated search results grouped by type.
@@ -223,7 +222,6 @@ mod tests {
             id: PlaylistId::new("playlist-1".to_string()),
             name: "My Playlist".to_string(),
             owner: "testuser".to_string(),
-            tracks: vec![sample_track()],
         };
         let json = serde_json::to_string(&playlist).unwrap();
         let parsed: Playlist = serde_json::from_str(&json).unwrap();
@@ -389,7 +387,6 @@ mod tests {
                 id: PlaylistId::new("pl-1".to_string()),
                 name: "My Playlist".to_string(),
                 owner: "user".to_string(),
-                tracks: vec![],
             }],
         };
         let json = serde_json::to_string(&results).unwrap();

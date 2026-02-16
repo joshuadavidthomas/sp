@@ -142,7 +142,6 @@ fn search_flow_roundtrip() {
             id: PlaylistId::new("pl-1".to_string()),
             name: "Classic Rock".to_string(),
             owner: "spotify".to_string(),
-            tracks: vec![],
         }],
     };
     let resp = Message::Response {

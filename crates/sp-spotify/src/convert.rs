@@ -144,7 +144,6 @@ pub(crate) fn convert_simplified_playlist(playlist: &SimplifiedPlaylist) -> Play
         id: PlaylistId::new(playlist.id.to_string()),
         name: playlist.name.clone(),
         owner: playlist.owner.display_name.clone().unwrap_or_default(),
-        tracks: vec![],
     }
 }
 

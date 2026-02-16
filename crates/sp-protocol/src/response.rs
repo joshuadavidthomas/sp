@@ -152,7 +152,6 @@ mod tests {
                 id: PlaylistId::new("pl1".to_string()),
                 name: "Playlist".to_string(),
                 owner: "owner".to_string(),
-                tracks: vec![],
             }],
         });
         let json = serde_json::to_string(&resp).unwrap();
@@ -223,7 +222,6 @@ mod tests {
                 id: PlaylistId::new("pl1".to_string()),
                 name: "My Playlist".to_string(),
                 owner: "user".to_string(),
-                tracks: vec![],
             }],
             total: 5,
         };
