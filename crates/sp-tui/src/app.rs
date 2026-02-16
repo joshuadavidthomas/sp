@@ -491,8 +491,7 @@ impl TuiApp {
             | Msg::LibrarySavedAlbums
             | Msg::LibraryOpenAlbum { .. }
             | Msg::LibraryOpenArtist { .. }
-            | Msg::LibraryBack
-            | Msg::LibraryLoadMore => self.update_library(msg),
+            | Msg::LibraryBack => self.update_library(msg),
             Msg::GoNowPlaying => {
                 self.view = ActiveView::NowPlaying;
                 self.search_focused = false;
@@ -674,16 +673,19 @@ impl TuiApp {
                 self.view = ActiveView::Library;
                 self.library_breadcrumb.clear();
                 self.library_view = LibraryView::SavedTracks;
+                self.library_tracks_offset = 0;
                 self.bridge.cmd_get_saved_tracks(0, LIBRARY_PAGE_SIZE)
             }
             Msg::LibrarySavedTracks => {
                 self.library_breadcrumb.clear();
                 self.library_view = LibraryView::SavedTracks;
+                self.library_tracks_offset = 0;
                 self.bridge.cmd_get_saved_tracks(0, LIBRARY_PAGE_SIZE)
             }
             Msg::LibrarySavedAlbums => {
                 self.library_breadcrumb.clear();
                 self.library_view = LibraryView::SavedAlbums;
+                self.library_albums_offset = 0;
                 self.bridge.cmd_get_saved_albums(0, LIBRARY_PAGE_SIZE)
             }
             Msg::LibraryOpenAlbum {
@@ -709,7 +711,6 @@ impl TuiApp {
                 self.bridge.cmd_get_artist_albums(artist_id)
             }
             Msg::LibraryBack => self.pop_library_breadcrumb(),
-            Msg::LibraryLoadMore => self.library_load_more(),
             _ => Cmd::none(),
         }
     }
@@ -829,44 +830,31 @@ impl TuiApp {
         }
     }
 
-    fn maybe_load_more_library(&self) -> Cmd<Msg> {
+    fn maybe_load_more_library(&mut self) -> Cmd<Msg> {
         match self.library_view {
             LibraryView::SavedTracks => {
                 let loaded = usize_to_u32(self.library_tracks.len());
                 let selected = usize_to_u32(self.library_tracks_list_state.selected().unwrap_or(0));
-                if loaded < self.library_tracks_total && selected + 10 >= loaded {
-                    return self.bridge.cmd_get_saved_tracks(loaded, LIBRARY_PAGE_SIZE);
-                }
-            }
-            LibraryView::SavedAlbums => {
-                let loaded = usize_to_u32(self.library_albums.len());
-                let selected = usize_to_u32(self.library_albums_list_state.selected().unwrap_or(0));
-                if loaded < self.library_albums_total && selected + 10 >= loaded {
-                    return self.bridge.cmd_get_saved_albums(loaded, LIBRARY_PAGE_SIZE);
-                }
-            }
-            // Album tracks and artist albums are fully loaded in one request.
-            LibraryView::AlbumTracks { .. } | LibraryView::ArtistAlbums { .. } => {}
-        }
-        Cmd::none()
-    }
-
-    fn library_load_more(&mut self) -> Cmd<Msg> {
-        match self.library_view {
-            LibraryView::SavedTracks => {
-                let loaded = usize_to_u32(self.library_tracks.len());
-                if loaded < self.library_tracks_total {
+                if loaded < self.library_tracks_total
+                    && selected + 10 >= loaded
+                    && self.library_tracks_offset < loaded
+                {
                     self.library_tracks_offset = loaded;
                     return self.bridge.cmd_get_saved_tracks(loaded, LIBRARY_PAGE_SIZE);
                 }
             }
             LibraryView::SavedAlbums => {
                 let loaded = usize_to_u32(self.library_albums.len());
-                if loaded < self.library_albums_total {
+                let selected = usize_to_u32(self.library_albums_list_state.selected().unwrap_or(0));
+                if loaded < self.library_albums_total
+                    && selected + 10 >= loaded
+                    && self.library_albums_offset < loaded
+                {
                     self.library_albums_offset = loaded;
                     return self.bridge.cmd_get_saved_albums(loaded, LIBRARY_PAGE_SIZE);
                 }
             }
+            // Album tracks and artist albums are fully loaded in one request.
             LibraryView::AlbumTracks { .. } | LibraryView::ArtistAlbums { .. } => {}
         }
         Cmd::none()
@@ -2253,6 +2241,54 @@ mod tests {
         let cmd = app.update(Msg::Quit);
         assert!(matches!(cmd, Cmd::None));
         assert_eq!(app.view, ActiveView::NowPlaying);
+    }
+
+    #[test]
+    fn maybe_load_more_updates_offset_and_prevents_duplicates() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+
+        // Simulate having loaded first page (50 tracks, 200 total)
+        app.library_tracks = (0..50).map(|_| sample_track()).collect();
+        app.library_tracks_total = 200;
+        app.library_tracks_offset = 0;
+        app.library_tracks_list_state.select(Some(45)); // near bottom
+
+        // First call should trigger load and update offset
+        let cmd = app.maybe_load_more_library();
+        assert!(matches!(cmd, Cmd::Task(..)));
+        assert_eq!(app.library_tracks_offset, 50);
+
+        // Second call should NOT trigger (offset already at loaded)
+        let cmd = app.maybe_load_more_library();
+        assert!(matches!(cmd, Cmd::None));
+    }
+
+    #[test]
+    fn reopen_library_resets_offset() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+        app.library_tracks_offset = 50; // simulate having scrolled
+
+        app.update(Msg::OpenLibrary);
+        assert_eq!(app.library_tracks_offset, 0);
+    }
+
+    #[test]
+    fn library_tab_switch_resets_offset() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+        app.library_tracks_offset = 50;
+
+        app.update(Msg::LibrarySavedAlbums);
+        assert_eq!(app.library_albums_offset, 0);
+
+        app.library_albums_offset = 30;
+        app.update(Msg::LibrarySavedTracks);
+        assert_eq!(app.library_tracks_offset, 0);
     }
 
     #[test]

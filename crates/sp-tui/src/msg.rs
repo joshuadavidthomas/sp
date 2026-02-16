@@ -94,8 +94,6 @@ pub enum Msg {
     GotAlbumTracks(Vec<Track>),
     /// Received an artist's albums from daemon.
     GotArtistAlbums(Vec<Album>),
-    /// Load the next page of the current library list.
-    LibraryLoadMore,
 
     // Raw terminal event — dispatched by update() based on context.
     /// A terminal event not yet interpreted as an app action.
@@ -108,7 +106,7 @@ pub enum Msg {
     /// Periodic tick for progress bar animation.
     Tick,
     /// Terminal resized.
-    Resized { width: u16, height: u16 },
+    Resized,
 }
 
 /// Only Tick and Resize are mapped here. All key events become
@@ -118,7 +116,7 @@ impl From<ftui::Event> for Msg {
     fn from(event: ftui::Event) -> Self {
         match event {
             ftui::Event::Tick => Self::Tick,
-            ftui::Event::Resize { width, height } => Self::Resized { width, height },
+            ftui::Event::Resize { .. } => Self::Resized,
             other => Self::RawEvent(other),
         }
     }
@@ -147,18 +145,12 @@ mod tests {
     }
 
     #[test]
-    fn resize_carries_dimensions() {
+    fn resize_maps_to_resized() {
         let msg = Msg::from(Event::Resize {
             width: 80,
             height: 24,
         });
-        assert!(matches!(
-            msg,
-            Msg::Resized {
-                width: 80,
-                height: 24
-            }
-        ));
+        assert!(matches!(msg, Msg::Resized));
     }
 
     #[test]
