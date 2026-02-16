@@ -644,63 +644,177 @@ impl Sink for AnalysisSink {
 - [x] Spectrum decays when paused, resumes when playing
 - [x] `cargo bench` confirms `analyze()` stays under 50µs (~5µs measured)
 
-## Phase 4.5: TUI polish
+## Phase 4.5: TUI overhaul
 
-Take the TUI from functional prototype to something you'd actually want to look at. Push ftui and ftui-extras to their full potential.
+The current TUI uses 6 of 50+ available widgets, zero horizontal layouts,
+zero overlays, and renders everything as plain text lists. It works, but
+it looks like every other basic TUI app. This phase transforms it into
+something that pushes what's possible in a terminal — the whole reason
+for building on ftui instead of ratatui.
 
-### 4.5.1 Layout and responsiveness
+spotify_player is the bar to clear. It should not even be close.
 
-- [ ] Responsive layouts that adapt to terminal size — proportional splits, not fixed row counts
-- [ ] Minimum viable size handling — degrade gracefully in small terminals
-- [ ] Persistent status bar across all views — now-playing info, connection state, mode indicator
-- [ ] View-specific layouts — now-playing gets more vertical space for art/spectrum, search gets wider columns
+### 4.5.0 Prototypes and design exploration
 
-### 4.5.2 Now Playing
+Before building anything permanent, prototype in isolation to figure out
+what looks and feels right. Each prototype is a throwaway spike — the
+point is learning, not shipping.
 
-- [ ] Album art via braille/halfblock canvas rendering (ftui-extras Canvas + HalfBlock mode)
-- [ ] Side-by-side layout — art on the left, metadata + controls on the right
-- [ ] Elapsed / remaining time flanking the progress bar (not as label inside it)
-- [ ] Seek indicator — visual cue for current position within the track
+- [ ] **Now Playing layout prototype** — side-by-side: album art (braille
+  canvas) on the left, track metadata + progress + spectrum on the right.
+  Try different proportions (40/60, 30/70). Try art above metadata instead.
+  What feels like a music player vs a data table?
+- [ ] **Track list prototype** — replace flat List with Table widget. Columns:
+  `#`, track name (bold), artist (muted), album (dim), duration (right-aligned).
+  Test with 200+ tracks — does it feel fast? Does truncation with `…` work?
+  Try VirtualizedList for large libraries.
+- [ ] **Overlay prototype** — render device picker and queue as Modal overlays
+  instead of full-screen view switches. Backdrop dims the now-playing view.
+  Does this feel more like a music player (quick glance, dismiss) or is
+  full-screen better for some views?
+- [ ] **Toast prototype** — fire toasts on volume change, shuffle toggle,
+  transfer. Try positions (bottom-right, top-center). Try durations. Does
+  it add polish or feel noisy?
+- [ ] **Visualization prototype** — pick 2-3 wild visualizations from the
+  list below and prototype them on the braille canvas. Which ones actually
+  look good at terminal resolution? Which react to music in a satisfying way?
+- [ ] **Status bar prototype** — persistent mini now-playing bar at the bottom
+  of every view (track name, artist, mini progress bar, playback controls).
+  Like Spotify's bottom bar. Try it across all views — does context switching
+  feel better when you never lose sight of what's playing?
 
-### 4.5.3 Search and lists
+### 4.5.1 Application shell and persistent chrome
 
-- [ ] Table layout for search results — aligned columns for track, artist, album, duration
-- [ ] Result type grouping — tracks, albums, artists, playlists in separate sections
-- [ ] Scrollbar indicator for long lists
-- [ ] Truncation with ellipsis for long text in narrow columns
+Stop treating views as isolated full-screen pages. Build an application
+shell with persistent elements that tie everything together.
 
-### 4.5.4 Visual system
+- [ ] Persistent now-playing bar at bottom of every view — track, artist,
+  progress, playback state. Always visible. Clickable eventually.
+- [ ] View switcher bar at top — tabs or breadcrumb showing available views
+  with active indicator. Number keys (1-5) to jump, tab to cycle.
+- [ ] Responsive proportional layout — Columns widget for horizontal splits,
+  Flex for vertical. Adapt to terminal width: wide terminals get side-by-side
+  panels, narrow terminals stack vertically.
+- [ ] Minimum size handling — degrade gracefully below ~80×24. Hide spectrum,
+  collapse art, shrink to essential info.
 
-- [ ] Layered contrast — dim/bright/accent hierarchy with consistent usage
-- [ ] Bold/italic for typographic hierarchy (title vs. artist vs. album)
-- [ ] Loading indicators for in-flight searches, commands, and connection attempts
-- [ ] Smooth spectrum visualizer decay and color transitions
-- [ ] Audio visualization modes — cycle with a keybind (`v`). Investigate what's possible in a terminal, from practical to wild:
-  - Spectrum variations: mirrored bars, dot peaks, smoothed curve
-  - Waveform / oscilloscope (raw samples, not FFT)
-  - Spectrogram waterfall (time × frequency heatmap scrolling left)
-  - VU meter / loudness bars (peak + RMS)
-  - Particle systems — dots that spawn from bars and float/fall with gravity
-  - Flame / smoke — spectrum drives a rising cellular automata
-  - Circular / radial spectrum (bars radiating from center, braille canvas)
-  - Lissajous / stereo phase scope (L vs R channel as X/Y plot)
-  - Matrix rain where density/speed follows the music
-  - ASCII art reactive patterns (Moiré, interference, spirals)
-  - Determine which need new daemon-side data (raw waveform, stereo channels, peak/RMS) vs. reusing existing FFT bands
+### 4.5.2 Now Playing — the hero view
 
-### 4.5.5 Navigation and help
+This is the view people stare at. It should be beautiful.
 
-- [ ] Context-sensitive keybinding hints that change per view
-- [ ] Toggleable help overlay (? key) instead of cramming hints into one line
-- [ ] Tab or number keys to cycle/jump between views
-- [ ] g/G for top/bottom of lists, h/l for back/forward
+- [ ] Album art via braille/halfblock canvas (HalfBlock for better color
+  fidelity, Braille for higher resolution — try both, pick what looks better)
+- [ ] Side-by-side layout — art left, metadata right. Or art top, metadata
+  below. Whichever the prototype says works.
+- [ ] Rich metadata display — track title (bold, bright), artists (medium),
+  album (dim, italic). Visual hierarchy through typography, not just color.
+- [ ] Progress bar with elapsed/remaining flanking it: `2:34 ━━━━━━━━━━░░░ 4:12`
+- [ ] Playback controls as badges — `▶ Playing`, `🔀 Shuffle`, `🔁 Repeat`
+  using Badge widget with semantic colors
+- [ ] Volume indicator — small bar or percentage badge, not raw text
+- [ ] Spectrum / visualization below metadata — full-width, adapts to
+  available height
 
-### 4.5.6 Verify
+### 4.5.3 Track lists — tables, not strings
 
-- [ ] UI is visually polished and responsive across terminal sizes
-- [ ] Album art renders correctly in braille/halfblock
-- [ ] Lists handle hundreds of items smoothly
-- [ ] Help overlay is discoverable and accurate
+Every list of tracks (search results, queue, library, playlists) should
+use proper Table layout instead of manual string formatting.
+
+- [ ] Table widget with columns: `#`, name, artist(s), album, duration
+- [ ] Column widths: `#` fixed 3, duration fixed 5, name/artist/album
+  proportional with min widths
+- [ ] Truncation with `…` for overflow in narrow columns
+- [ ] Visual hierarchy: name bold/bright, artist medium, album dim,
+  duration muted right-aligned
+- [ ] Scrollbar on right edge for long lists
+- [ ] Selection highlight spans the full row (not just text)
+- [ ] VirtualizedList for library views with 1000+ tracks
+- [ ] Section headers in search results — visually distinct with Rule
+  separators or background color bands, count badges
+
+### 4.5.4 Overlays and feedback
+
+Replace full-screen view switches with overlays where it makes sense.
+Add feedback for every user action.
+
+- [ ] Device picker as Modal overlay — centered, 60% width, backdrop dims
+  now-playing. Shows device name, type (emoji/icon), active indicator,
+  volume level. Esc to dismiss.
+- [ ] Queue as sliding panel or modal — quick glance at what's next without
+  losing the now-playing context
+- [ ] Toast notifications for command feedback:
+  - Volume changes: `🔊 75%` (brief, bottom-right)
+  - Shuffle/repeat: `🔀 Shuffle on` (brief)
+  - Transfer: `📱 Transferred to Living Room` (longer)
+  - Errors: `⚠ No active device` (red, longer)
+- [ ] Spinner for loading states — search debounce, library pagination,
+  initial connection
+- [ ] Help overlay (? or F1) — Modal with grouped keybindings per context,
+  dismissible. Use the help registry system from ftui.
+
+### 4.5.5 Visual system and typography
+
+Establish a consistent visual language across the entire app.
+
+- [ ] Layered contrast hierarchy — 4 levels: accent (green), primary (bright
+  white), secondary (gray), muted (dark gray). Every text element assigned
+  to a level based on importance.
+- [ ] Bold for primary content (track names, section headers), italic for
+  secondary (album names, breadcrumb), normal for body, dim for metadata
+- [ ] Badge widget for status indicators — shuffle state, repeat mode,
+  device type, "now playing" tag
+- [ ] Consistent spacing — Padding widget instead of `Constraint::Fixed(1)`
+  spacers. Breathing room between sections.
+- [ ] Color-coded sections — subtle background tints or border colors to
+  distinguish views (green for now-playing, blue for search, etc.) or
+  just consistent accent usage
+
+### 4.5.6 Audio visualizations
+
+Go beyond spectrum bars. Cycle with `v` keybind.
+
+- [ ] Visualization mode abstraction — trait or enum that takes FFT band
+  data (and optionally raw samples) and renders to a canvas region.
+  Swappable at runtime.
+- [ ] Spectrum bars (current — keep as default)
+- [ ] Spectrum variations: mirrored bars, dot peaks with decay trails,
+  smoothed bezier curve connecting band tops
+- [ ] Spectrogram waterfall — time × frequency heatmap scrolling left,
+  color intensity = magnitude. Needs a 2D history buffer.
+- [ ] Particle system — dots spawn from bar tops proportional to magnitude,
+  float upward with gravity/drag, fade out. Use braille canvas.
+- [ ] Flame/smoke — spectrum magnitudes feed the bottom row of a cellular
+  automaton that rises and cools. Palette: black → red → orange → yellow.
+  ftui showcase already has a fire effect to reference.
+- [ ] Circular/radial spectrum — bars radiate outward from center point.
+  Braille canvas with polar coordinate mapping.
+- [ ] Investigate: waveform/oscilloscope (needs raw samples from daemon),
+  Lissajous (needs stereo channels), matrix rain (fun but gimmicky?),
+  3D wireframe reactive shapes (the showcase has this!)
+
+### 4.5.7 Navigation polish
+
+- [ ] Number keys (1-5) jump to views, visible in tab bar
+- [ ] Tab / Shift+Tab to cycle views
+- [ ] g/G for top/bottom of lists
+- [ ] h/l or Backspace for back/forward in library drill-down
+- [ ] Context-sensitive help line updates per view (already have this,
+  but should update when overlays are active)
+
+### 4.5.8 Verify
+
+- [ ] Now-playing view looks like a music player, not a data dump
+- [ ] Album art renders and looks recognizable (not just noise)
+- [ ] Track tables are scannable — eye can find track name, artist, duration
+  without effort
+- [ ] Overlays feel snappy — open/close in <1 frame, no layout jank
+- [ ] Toasts appear and disappear smoothly
+- [ ] Visualizations react to music in a satisfying, visible way
+- [ ] At least 3 visualization modes ship (spectrum bars + 2 others)
+- [ ] App feels cohesive — not a collection of unrelated screens
+- [ ] Terminal resize doesn't break anything
+- [ ] 1000+ track library scrolls smoothly (VirtualizedList)
+- [ ] Someone unfamiliar could figure out the keybindings within 30 seconds
 
 ## Phase 5: Live with it
 
