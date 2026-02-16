@@ -8,6 +8,10 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[[bench]]
+name = "render"
+harness = false
+
 [dependencies]
 sp-client = { workspace = true }
 sp-core = { workspace = true }
@@ -18,3 +22,8 @@ ftui-extras = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+ftui = { workspace = true }
+ftui-extras = { workspace = true }

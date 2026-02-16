@@ -54,8 +54,22 @@ pub fn run(screen_mode: ftui::ScreenMode, socket_path: PathBuf) -> Result<(), Tu
 
     let app = TuiApp::new(socket_path, runtime.handle().clone());
 
+    // The spectrum visualizer changes ~800 cells per update, which makes
+    // the terminal present phase (diff + escape-sequence emission) the
+    // dominant cost — our view() code takes <100µs but the present phase
+    // can spike above 16ms on slower terminals.  The ftui demo showcase
+    // itself uses a 200ms budget for animated VFX to avoid false
+    // degradation.  We use a 50ms budget: generous enough to avoid
+    // flipping to ASCII borders, tight enough to detect real problems.
+    let budget = ftui::render::budget::FrameBudgetConfig {
+        total: std::time::Duration::from_millis(50),
+        allow_frame_skip: false,
+        ..ftui::render::budget::FrameBudgetConfig::default()
+    };
+
     ftui::App::new(app)
         .screen_mode(screen_mode)
+        .with_budget(budget)
         .run()
         .map_err(|source| TuiError::Terminal { source })
 }
