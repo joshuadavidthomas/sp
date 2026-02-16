@@ -518,13 +518,13 @@ Application:
 
 ### 4.25.1 sp-core: SpectrumData type
 
-- [ ] `SpectrumData` struct — `bands: Vec<f32>`, normalized 0.0–1.0, logarithmically-spaced frequency bands
-- [ ] Serde derives for wire transport
+- [x] `SpectrumData` struct — `bands: Vec<f32>`, normalized 0.0–1.0, logarithmically-spaced frequency bands
+- [x] Serde derives for wire transport
 
 #### 4.25.1 Tests
 
-- [ ] Serde roundtrip for `SpectrumData`
-- [ ] Empty bands survives roundtrip
+- [x] Serde roundtrip for `SpectrumData`
+- [x] Empty bands survives roundtrip
 
 ### 4.25.2 sp-spectrum: FFT analysis crate
 

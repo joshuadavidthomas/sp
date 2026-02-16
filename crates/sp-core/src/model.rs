@@ -10,6 +10,16 @@ use crate::DeviceId;
 use crate::PlaylistId;
 use crate::TrackId;
 
+/// Frequency spectrum data as logarithmically-spaced bands, each normalized to 0.0–1.0.
+///
+/// Produced by spectrum analysis of PCM audio (FFT → magnitude → log-frequency binning).
+/// The number of bands is configurable (typically 32). An empty `bands` vec indicates
+/// no spectrum data is available (e.g., silence or no audio playing).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SpectrumData {
+    pub bands: Vec<f32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Track {
     pub id: TrackId,
@@ -405,5 +415,29 @@ mod tests {
         let json = serde_json::to_string(&results).unwrap();
         let parsed: SearchResults = serde_json::from_str(&json).unwrap();
         assert_eq!(results, parsed);
+    }
+
+    #[test]
+    fn spectrum_data_serde_roundtrip() {
+        let data = SpectrumData {
+            bands: vec![0.0, 0.25, 0.5, 0.75, 1.0],
+        };
+        let json = serde_json::to_string(&data).unwrap();
+        let parsed: SpectrumData = serde_json::from_str(&json).unwrap();
+        assert_eq!(data, parsed);
+    }
+
+    #[test]
+    fn spectrum_data_empty_bands_serde_roundtrip() {
+        let data = SpectrumData { bands: vec![] };
+        let json = serde_json::to_string(&data).unwrap();
+        let parsed: SpectrumData = serde_json::from_str(&json).unwrap();
+        assert_eq!(data, parsed);
+    }
+
+    #[test]
+    fn spectrum_data_default_has_empty_bands() {
+        let data = SpectrumData::default();
+        assert!(data.bands.is_empty());
     }
 }

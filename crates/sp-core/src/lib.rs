@@ -18,6 +18,7 @@ pub use crate::model::Playlist;
 pub use crate::model::RepeatMode;
 pub use crate::model::SearchResults;
 pub use crate::model::ShuffleState;
+pub use crate::model::SpectrumData;
 pub use crate::model::Track;
 pub use crate::model::Volume;
 pub use crate::provider::AuthProvider;
