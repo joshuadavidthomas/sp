@@ -646,13 +646,22 @@ impl Sink for AnalysisSink {
 
 ## Phase 4.5: TUI overhaul
 
-The current TUI uses 6 of 50+ available widgets, zero horizontal layouts,
-zero overlays, and renders everything as plain text lists. It works, but
-it looks like every other basic TUI app. This phase transforms it into
-something that pushes what's possible in a terminal — the whole reason
-for building on ftui instead of ratatui.
+This is not a TUI. It's a music player that happens to run in a terminal.
 
-spotify_player is the bar to clear. It should not even be close.
+Design reference: Spotify desktop, Apple Music, Tidal. What makes those
+feel like music apps? Album art dominates the now-playing screen. Typography
+creates dramatic hierarchy — huge track name, medium artist, small album.
+Borders and boxes are absent; whitespace and contrast do the work. Color
+comes from the content — the album art tints the entire mood. The progress
+bar is a first-class element, thick and prominent. Chrome is minimal.
+Search is Cmd+K, not a separate screen. Queue is a side panel, not a
+destination.
+
+The question: what would Spotify look like if it could only use a terminal?
+
+Currently using 6 of 50+ available ftui widgets, zero horizontal layouts,
+zero overlays. Everything is a bordered box with a plain text list inside.
+spotify_player is the floor, not the ceiling.
 
 ### 4.5.0 Prototypes and design exploration
 
@@ -663,158 +672,217 @@ point is learning, not shipping.
 - [ ] **Now Playing layout prototype** — side-by-side: album art (braille
   canvas) on the left, track metadata + progress + spectrum on the right.
   Try different proportions (40/60, 30/70). Try art above metadata instead.
-  What feels like a music player vs a data table?
+  What feels like a music player vs a data table? Remove the border — does
+  it feel more like a real app or just broken? Try letting the art breathe
+  with generous padding.
+- [ ] **Borderless prototype** — strip every `Block::new().borders(ALL)` and
+  see what the app looks like with just whitespace, alignment, and contrast.
+  Real music apps don't put rectangles around things. Where do borders
+  actually help, and where are they crutches?
 - [ ] **Track list prototype** — replace flat List with Table widget. Columns:
   `#`, track name (bold), artist (muted), album (dim), duration (right-aligned).
   Test with 200+ tracks — does it feel fast? Does truncation with `…` work?
   Try VirtualizedList for large libraries.
-- [ ] **Overlay prototype** — render device picker and queue as Modal overlays
-  instead of full-screen view switches. Backdrop dims the now-playing view.
-  Does this feel more like a music player (quick glance, dismiss) or is
-  full-screen better for some views?
+- [ ] **Overlay prototype** — render device picker and search as Modal overlays
+  (like Cmd+K / Spotlight) instead of full-screen view switches. Backdrop
+  dims the now-playing view. Search should feel like "invoke, type, pick,
+  gone" — not "navigate to the search screen."
 - [ ] **Toast prototype** — fire toasts on volume change, shuffle toggle,
   transfer. Try positions (bottom-right, top-center). Try durations. Does
   it add polish or feel noisy?
 - [ ] **Visualization prototype** — pick 2-3 wild visualizations from the
   list below and prototype them on the braille canvas. Which ones actually
   look good at terminal resolution? Which react to music in a satisfying way?
-- [ ] **Status bar prototype** — persistent mini now-playing bar at the bottom
-  of every view (track name, artist, mini progress bar, playback controls).
-  Like Spotify's bottom bar. Try it across all views — does context switching
-  feel better when you never lose sight of what's playing?
+- [ ] **Color-from-art prototype** — extract dominant color(s) from album art
+  and use them to tint the background, progress bar, or accent color. Spotify
+  does this and it makes every song feel visually unique. Can we pull this off
+  with 256-color or truecolor terminals? Even a subtle background tint behind
+  the now-playing area would be huge.
+- [ ] **Typography prototype** — test what the terminal can actually do with
+  text hierarchy. Large track name (double-height using braille/block chars?),
+  bright white artist, dim gray album. How dramatic can we get the contrast
+  between levels? Test italic support (not all terminals render it).
 
-### 4.5.1 Application shell and persistent chrome
+### 4.5.1 Application shell
 
-Stop treating views as isolated full-screen pages. Build an application
-shell with persistent elements that tie everything together.
+Stop treating views as isolated full-screen pages. Build an app with
+persistent elements, like every real music player.
 
-- [ ] Persistent now-playing bar at bottom of every view — track, artist,
-  progress, playback state. Always visible. Clickable eventually.
-- [ ] View switcher bar at top — tabs or breadcrumb showing available views
-  with active indicator. Number keys (1-5) to jump, tab to cycle.
-- [ ] Responsive proportional layout — Columns widget for horizontal splits,
-  Flex for vertical. Adapt to terminal width: wide terminals get side-by-side
-  panels, narrow terminals stack vertically.
-- [ ] Minimum size handling — degrade gracefully below ~80×24. Hide spectrum,
-  collapse art, shrink to essential info.
+- [ ] Persistent now-playing bar at bottom — always visible across every
+  view. Shows: album art thumbnail (small, 3-4 rows), track + artist,
+  mini progress bar, playback state icon, volume. Like Spotify's bottom
+  bar. This is the single most impactful change — you never lose context.
+- [ ] Navigation model — primary content area fills most of the screen.
+  Overlays (search, devices, help) appear on top without destroying it.
+  Queue slides in as a side panel. Library is the main content. Now-playing
+  is the default/home view.
+- [ ] Responsive layout — adapt to terminal width. Wide (>160 cols):
+  two-panel layout (library + now-playing side by side). Medium (80-160):
+  single panel with bottom bar. Narrow (<80): compact mode, hide art,
+  collapse to essentials.
+- [ ] Minimal chrome — no borders by default. Use whitespace, alignment,
+  and subtle separators (thin rules, contrast changes) instead of boxes
+  around everything. Borders only where they serve a purpose (modal edges,
+  maybe panel separators).
+- [ ] Minimum size handling — degrade gracefully below ~80×24. Hide
+  spectrum, collapse art, shrink to essential info.
 
 ### 4.5.2 Now Playing — the hero view
 
-This is the view people stare at. It should be beautiful.
+This is the screen people stare at for hours. It should look like the
+album is playing, not like a form with fields.
 
-- [ ] Album art via braille/halfblock canvas (HalfBlock for better color
-  fidelity, Braille for higher resolution — try both, pick what looks better)
-- [ ] Side-by-side layout — art left, metadata right. Or art top, metadata
-  below. Whichever the prototype says works.
-- [ ] Rich metadata display — track title (bold, bright), artists (medium),
-  album (dim, italic). Visual hierarchy through typography, not just color.
-- [ ] Progress bar with elapsed/remaining flanking it: `2:34 ━━━━━━━━━━░░░ 4:12`
-- [ ] Playback controls as badges — `▶ Playing`, `🔀 Shuffle`, `🔁 Repeat`
-  using Badge widget with semantic colors
-- [ ] Volume indicator — small bar or percentage badge, not raw text
-- [ ] Spectrum / visualization below metadata — full-width, adapts to
-  available height
+- [ ] Album art, large — this is the visual anchor. HalfBlock mode for
+  color fidelity (Braille for resolution if HalfBlock looks bad). Size it
+  generously — 30-50% of available space. Art IS the view.
+- [ ] Content-driven color — extract dominant color from album art. Tint
+  the progress bar, accent color, or background region. Each album should
+  feel visually distinct. Even a subtle wash behind the metadata area.
+- [ ] Dramatic typography — track title: bold, bright, maybe the largest
+  text we can render. Artist: medium weight, secondary color. Album: dim,
+  italic. The hierarchy should be visible from across the room.
+- [ ] Progress bar as a hero element — thick, colored (accent or art-derived),
+  with elapsed/remaining flanking: `2:34 ━━━━━━━━━━━━━━━░░░░░ 4:12`.
+  Not a thin afterthought.
+- [ ] Playback state as subtle indicators — small badges or icons for
+  shuffle, repeat, volume. Not dominating, just present. Like Spotify's
+  small icons below the progress bar.
+- [ ] Spectrum / visualization fills remaining space — full-width below
+  the metadata area. Adapts to available height. Color can follow the
+  album's palette too.
+- [ ] No borders — let the art and typography define the space. Use
+  vertical whitespace between sections (art, metadata, progress,
+  visualization) instead of boxes.
 
 ### 4.5.3 Track lists — tables, not strings
 
 Every list of tracks (search results, queue, library, playlists) should
-use proper Table layout instead of manual string formatting.
+look like a real tracklist, not a log file.
 
 - [ ] Table widget with columns: `#`, name, artist(s), album, duration
 - [ ] Column widths: `#` fixed 3, duration fixed 5, name/artist/album
   proportional with min widths
 - [ ] Truncation with `…` for overflow in narrow columns
-- [ ] Visual hierarchy: name bold/bright, artist medium, album dim,
-  duration muted right-aligned
-- [ ] Scrollbar on right edge for long lists
-- [ ] Selection highlight spans the full row (not just text)
-- [ ] VirtualizedList for library views with 1000+ tracks
-- [ ] Section headers in search results — visually distinct with Rule
-  separators or background color bands, count badges
+- [ ] Typography hierarchy within rows: name bold/bright, artist medium,
+  album dim, duration muted right-aligned. Eye should jump to the track
+  name first.
+- [ ] Scrollbar on right edge — subtle, thin. Shows position in list.
+- [ ] Selection highlight spans the full row with accent color background.
+  Currently playing track gets a different highlight (or a small `♪`
+  indicator in the `#` column).
+- [ ] VirtualizedList for library views with 1000+ tracks — must feel
+  instant even with huge collections
+- [ ] Section headers in search results — distinct from content rows.
+  Background band or rule separator. Count badge: `Tracks (24)`.
+  Sections should feel like groups, not just bold text in a flat list.
+- [ ] Hover/selection should feel responsive — no flicker, no repaint
+  delay. Smooth like scrolling through a native app list.
 
 ### 4.5.4 Overlays and feedback
 
-Replace full-screen view switches with overlays where it makes sense.
-Add feedback for every user action.
+Real apps have layers. Search is a floating panel, not a destination.
+Every action gives feedback.
 
-- [ ] Device picker as Modal overlay — centered, 60% width, backdrop dims
-  now-playing. Shows device name, type (emoji/icon), active indicator,
-  volume level. Esc to dismiss.
-- [ ] Queue as sliding panel or modal — quick glance at what's next without
-  losing the now-playing context
-- [ ] Toast notifications for command feedback:
+- [ ] Search as Cmd+K overlay — Modal that appears centered, focused on
+  the text input. Type, results appear below, pick one, overlay vanishes.
+  Background dims. This is how every modern app does search now. `/` or
+  `Ctrl+K` to invoke.
+- [ ] Device picker as overlay — compact modal listing devices with type
+  icons, active indicator, volume. Quick pick, quick dismiss. Not a
+  full-screen view.
+- [ ] Queue as side panel — slides in from the right (or bottom), shows
+  upcoming tracks. Stays visible alongside now-playing in wide terminals,
+  or overlays in narrow ones. Like Spotify's queue panel.
+- [ ] Toast notifications for every action:
   - Volume changes: `🔊 75%` (brief, bottom-right)
-  - Shuffle/repeat: `🔀 Shuffle on` (brief)
+  - Shuffle/repeat toggle: `🔀 Shuffle on` (brief)
   - Transfer: `📱 Transferred to Living Room` (longer)
   - Errors: `⚠ No active device` (red, longer)
-- [ ] Spinner for loading states — search debounce, library pagination,
-  initial connection
-- [ ] Help overlay (? or F1) — Modal with grouped keybindings per context,
-  dismissible. Use the help registry system from ftui.
+  - Track added to queue: `Added to queue` (brief)
+- [ ] Spinner for async operations — search in progress, library loading,
+  connecting to daemon
+- [ ] Help overlay (? or F1) — Modal with grouped keybindings by context.
+  Clean layout, not a wall of text.
 
 ### 4.5.5 Visual system and typography
 
-Establish a consistent visual language across the entire app.
+Establish a consistent visual language. Every element should feel
+intentional, not accidental.
 
-- [ ] Layered contrast hierarchy — 4 levels: accent (green), primary (bright
-  white), secondary (gray), muted (dark gray). Every text element assigned
-  to a level based on importance.
-- [ ] Bold for primary content (track names, section headers), italic for
-  secondary (album names, breadcrumb), normal for body, dim for metadata
-- [ ] Badge widget for status indicators — shuffle state, repeat mode,
-  device type, "now playing" tag
-- [ ] Consistent spacing — Padding widget instead of `Constraint::Fixed(1)`
-  spacers. Breathing room between sections.
-- [ ] Color-coded sections — subtle background tints or border colors to
-  distinguish views (green for now-playing, blue for search, etc.) or
-  just consistent accent usage
+- [ ] Contrast hierarchy — 4 levels used consistently everywhere:
+  - Accent: Spotify green (or art-derived) — active elements, progress
+  - Primary: bright white — track names, headers, anything the eye
+    should find first
+  - Secondary: medium gray — artists, descriptions, less important text
+  - Muted: dark gray — timestamps, metadata, album names, borders
+- [ ] Bold for primary content (track names, headers), italic for secondary
+  context (album, breadcrumb trail), normal weight for body text
+- [ ] Whitespace is design — generous padding between sections. Let content
+  breathe. The current `Constraint::Fixed(1)` spacers are a start but too
+  uniform. Use Padding widget for intentional spacing.
+- [ ] Subtle separators — thin horizontal rules (─) between sections when
+  needed, not full boxes. Or just contrast changes.
+- [ ] Consistent iconography — small set of Unicode symbols used everywhere:
+  `▶` play, `⏸` pause, `🔀` shuffle, `🔁` repeat, `♪` now playing,
+  `🔊` volume. Not ASCII art, not emoji inconsistency.
 
 ### 4.5.6 Audio visualizations
 
-Go beyond spectrum bars. Cycle with `v` keybind.
+Go beyond spectrum bars. Cycle with `v` keybind. These should feel like
+the music is alive on screen.
 
 - [ ] Visualization mode abstraction — trait or enum that takes FFT band
   data (and optionally raw samples) and renders to a canvas region.
   Swappable at runtime.
-- [ ] Spectrum bars (current — keep as default)
-- [ ] Spectrum variations: mirrored bars, dot peaks with decay trails,
-  smoothed bezier curve connecting band tops
+- [ ] Spectrum bars (current — keep as default, but color should follow
+  album palette when available)
+- [ ] Spectrum variations: mirrored bars (reflect below center line), dot
+  peaks with decay trails, smoothed bezier curve connecting band tops
 - [ ] Spectrogram waterfall — time × frequency heatmap scrolling left,
-  color intensity = magnitude. Needs a 2D history buffer.
+  color intensity = magnitude. Needs a 2D history buffer. This is the
+  "pro audio" look.
 - [ ] Particle system — dots spawn from bar tops proportional to magnitude,
-  float upward with gravity/drag, fade out. Use braille canvas.
+  float upward with gravity/drag, fade out. Braille canvas. Feels alive.
 - [ ] Flame/smoke — spectrum magnitudes feed the bottom row of a cellular
-  automaton that rises and cools. Palette: black → red → orange → yellow.
-  ftui showcase already has a fire effect to reference.
+  automaton that rises and cools. Palette from album colors or classic
+  fire (black → red → orange → yellow). ftui showcase has a fire effect
+  to reference.
 - [ ] Circular/radial spectrum — bars radiate outward from center point.
-  Braille canvas with polar coordinate mapping.
+  Braille canvas with polar coordinate mapping. Visually striking.
 - [ ] Investigate: waveform/oscilloscope (needs raw samples from daemon),
-  Lissajous (needs stereo channels), matrix rain (fun but gimmicky?),
-  3D wireframe reactive shapes (the showcase has this!)
+  Lissajous (needs stereo channels), 3D wireframe reactive shapes
+  (showcase has this), matrix rain (density follows music)
 
-### 4.5.7 Navigation polish
+### 4.5.7 Navigation
 
-- [ ] Number keys (1-5) jump to views, visible in tab bar
-- [ ] Tab / Shift+Tab to cycle views
-- [ ] g/G for top/bottom of lists
-- [ ] h/l or Backspace for back/forward in library drill-down
-- [ ] Context-sensitive help line updates per view (already have this,
-  but should update when overlays are active)
+- [ ] `/` or `Ctrl+K` invokes search overlay from any view
+- [ ] `d` invokes device picker overlay from any view
+- [ ] `q` toggles queue panel from any view
+- [ ] Number keys or shortcuts for direct navigation where applicable
+- [ ] `g`/`G` for top/bottom of lists
+- [ ] `h`/`l` or Backspace for back/forward in library drill-down
+- [ ] `Esc` closes any overlay, returns to previous state
+- [ ] Context-sensitive help updates when overlays are active
 
 ### 4.5.8 Verify
 
-- [ ] Now-playing view looks like a music player, not a data dump
-- [ ] Album art renders and looks recognizable (not just noise)
-- [ ] Track tables are scannable — eye can find track name, artist, duration
-  without effort
-- [ ] Overlays feel snappy — open/close in <1 frame, no layout jank
-- [ ] Toasts appear and disappear smoothly
-- [ ] Visualizations react to music in a satisfying, visible way
+- [ ] Close your eyes, open them, and it looks like a music player — not
+  a TUI, not a terminal app, a music player
+- [ ] Album art is large, recognizable, and sets the visual mood
+- [ ] Color-from-art tinting is visible and makes each album feel different
+- [ ] Track tables are scannable — eye finds track name first, then artist,
+  then duration, without reading the whole line
+- [ ] Search overlay appears and disappears in <1 frame, focused and ready
+- [ ] Overlays dim the background and feel layered, not pasted on
+- [ ] Toasts confirm every action without being annoying
+- [ ] Visualizations react to music in a way that's satisfying to watch
+  for extended periods (not just a demo)
 - [ ] At least 3 visualization modes ship (spectrum bars + 2 others)
-- [ ] App feels cohesive — not a collection of unrelated screens
-- [ ] Terminal resize doesn't break anything
-- [ ] 1000+ track library scrolls smoothly (VirtualizedList)
-- [ ] Someone unfamiliar could figure out the keybindings within 30 seconds
+- [ ] The app feels like ONE thing, not a collection of screens
+- [ ] Terminal resize adapts smoothly — no broken layouts
+- [ ] 1000+ track library scrolls instantly
+- [ ] Someone who uses Spotify desktop could sit down and navigate within
+  30 seconds without reading docs
 
 ## Phase 5: Live with it
 
