@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -212,6 +213,12 @@ const NUM_SPECTRUM_BANDS: usize = 32;
 const SPECTRUM_DECAY: f64 = 0.12;
 /// Per-tick multiplier when no spectrum data is arriving (silence / paused).
 const SPECTRUM_SILENCE_DECAY: f64 = 0.88;
+/// Delay before applying spectrum data to compensate for audio backend
+/// latency. The spectrum analysis captures samples at write-time, but
+/// `PulseAudio` (or ALSA/PipeWire) buffers those same samples for 20-60ms
+/// before they reach the speakers. This delay holds spectrum updates so
+/// peaks appear when you hear them, not before.
+const SPECTRUM_LATENCY_COMPENSATION: Duration = Duration::from_millis(45);
 
 /// Application state for the TUI.
 pub struct TuiApp {
@@ -278,8 +285,12 @@ pub struct TuiApp {
     spectrum: Vec<f64>,
     /// Target spectrum values from the latest daemon `SpectrumUpdate`.
     /// The tick handler interpolates `spectrum` toward these values
-    /// with attack/decay smoothing for 60fps visual smoothness.
+    /// with instant peak capture and decay smoothing.
     spectrum_target: Vec<f64>,
+    /// Pending spectrum updates waiting for latency compensation to expire.
+    /// Each entry is `(received_at, bands)`. The tick handler drains entries
+    /// older than [`SPECTRUM_LATENCY_COMPENSATION`] and applies the latest.
+    spectrum_pending: VecDeque<(Instant, Vec<f32>)>,
     /// Pre-computed per-band colors for the spectrum visualizer.
     spectrum_colors: Vec<ftui::PackedRgba>,
     /// Reusable painter for the spectrum canvas, avoids per-frame allocation.
@@ -334,6 +345,7 @@ impl TuiApp {
             tick: 0,
             spectrum: vec![0.0; NUM_SPECTRUM_BANDS],
             spectrum_target: vec![0.0; NUM_SPECTRUM_BANDS],
+            spectrum_pending: VecDeque::new(),
             #[allow(clippy::cast_precision_loss)] // 32 bands always fits in f64
             spectrum_colors: (0..NUM_SPECTRUM_BANDS)
                 .map(|i| spectrum_color(i as f64 / NUM_SPECTRUM_BANDS as f64))
@@ -796,7 +808,15 @@ impl TuiApp {
             | Msg::GotSavedPlaylists { .. }
             | Msg::GotPlaylistTracks(_) => self.update_library_data(msg),
             Msg::SpectrumUpdate(data) => {
-                self.apply_spectrum_update(&data.bands);
+                if data.bands.is_empty() {
+                    // Empty bands = silence / no audio. Apply immediately
+                    // (nothing to synchronize with) and flush the queue.
+                    self.spectrum_pending.clear();
+                    self.apply_spectrum_update(&data.bands);
+                } else {
+                    self.spectrum_pending
+                        .push_back((Instant::now(), data.bands));
+                }
                 Cmd::none()
             }
             Msg::Tick => {
@@ -806,6 +826,7 @@ impl TuiApp {
                     self.debug_stats.tick();
                 }
 
+                self.drain_spectrum_pending();
                 self.smooth_spectrum();
                 Cmd::none()
             }
@@ -1193,6 +1214,33 @@ impl TuiApp {
             .as_ref()
             .map_or(RepeatMode::Off, |s| Self::next_repeat(s.repeat));
         self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
+    }
+
+    /// Drain pending spectrum updates whose latency compensation has expired.
+    ///
+    /// Spectrum data arrives before the corresponding audio reaches the
+    /// speakers (the analysis pipeline is faster than the audio backend's
+    /// internal buffer). This method holds updates in a queue and only
+    /// applies them after [`SPECTRUM_LATENCY_COMPENSATION`] has elapsed,
+    /// so the visualizer peaks land when the sound is heard.
+    fn drain_spectrum_pending(&mut self) {
+        let now = Instant::now();
+        let mut latest: Option<Vec<f32>> = None;
+
+        // Drain all entries that have waited long enough.
+        while self
+            .spectrum_pending
+            .front()
+            .is_some_and(|(ts, _)| now.duration_since(*ts) >= SPECTRUM_LATENCY_COMPENSATION)
+        {
+            let (_, bands) = self.spectrum_pending.pop_front().expect("just checked");
+            latest = Some(bands);
+        }
+
+        // Apply only the most recent expired entry (skip intermediate frames).
+        if let Some(bands) = latest {
+            self.apply_spectrum_update(&bands);
+        }
     }
 
     /// Store new spectrum target values from a daemon `SpectrumUpdate`.
@@ -3020,16 +3068,14 @@ mod tests {
     // Spectrum tests
 
     #[test]
-    fn spectrum_update_sets_target_values() {
+    fn apply_spectrum_update_sets_target_values() {
         let mut app = test_app();
         let mut bands = vec![0.0_f32; NUM_SPECTRUM_BANDS];
         bands[0] = 0.8;
         bands[5] = 0.5;
         bands[31] = 1.0;
 
-        app.update(Msg::SpectrumUpdate(SpectrumData {
-            bands: bands.clone(),
-        }));
+        app.apply_spectrum_update(&bands);
 
         assert!((app.spectrum_target[0] - 0.8).abs() < 0.001);
         assert!((app.spectrum_target[5] - 0.5).abs() < 0.001);
@@ -3039,20 +3085,20 @@ mod tests {
     }
 
     #[test]
-    fn spectrum_update_clamps_out_of_range() {
+    fn apply_spectrum_update_clamps_out_of_range() {
         let mut app = test_app();
         let mut bands = vec![0.0_f32; NUM_SPECTRUM_BANDS];
         bands[0] = 1.5; // over 1.0
         bands[1] = -0.3; // negative
 
-        app.update(Msg::SpectrumUpdate(SpectrumData { bands }));
+        app.apply_spectrum_update(&bands);
 
         assert!((app.spectrum_target[0] - 1.0).abs() < 0.001);
         assert!(app.spectrum_target[1] == 0.0);
     }
 
     #[test]
-    fn spectrum_update_handles_fewer_bands() {
+    fn apply_spectrum_update_handles_fewer_bands() {
         let mut app = test_app();
         // Pre-fill targets with non-zero values
         for t in &mut app.spectrum_target {
@@ -3060,8 +3106,8 @@ mod tests {
         }
 
         // Send only 4 bands
-        let bands = vec![0.1, 0.2, 0.3, 0.4];
-        app.update(Msg::SpectrumUpdate(SpectrumData { bands }));
+        let bands: Vec<f32> = vec![0.1, 0.2, 0.3, 0.4];
+        app.apply_spectrum_update(&bands);
 
         // First 4 should be updated
         assert!((app.spectrum_target[0] - 0.1).abs() < 0.001);
@@ -3073,15 +3119,68 @@ mod tests {
     }
 
     #[test]
-    fn spectrum_update_handles_more_bands() {
+    fn apply_spectrum_update_handles_more_bands() {
         let mut app = test_app();
         // Send more bands than we have slots
-        let bands = vec![0.7; NUM_SPECTRUM_BANDS + 10];
-        app.update(Msg::SpectrumUpdate(SpectrumData { bands }));
+        let bands = vec![0.7_f32; NUM_SPECTRUM_BANDS + 10];
+        app.apply_spectrum_update(&bands);
 
         // All our bands should be set (f32→f64 conversion has small error)
         for &t in &app.spectrum_target {
             assert!((t - 0.7).abs() < 0.001, "expected ~0.7, got {t}");
+        }
+    }
+
+    #[test]
+    fn spectrum_update_queued_not_immediate() {
+        let mut app = test_app();
+        let bands = vec![0.9_f32; NUM_SPECTRUM_BANDS];
+        app.update(Msg::SpectrumUpdate(SpectrumData {
+            bands: bands.clone(),
+        }));
+
+        // Target should NOT be updated yet — still in the delay queue
+        for &t in &app.spectrum_target {
+            assert!(t == 0.0, "target should still be zero, got {t}");
+        }
+        assert_eq!(app.spectrum_pending.len(), 1);
+    }
+
+    #[test]
+    fn spectrum_pending_drained_after_compensation_delay() {
+        let mut app = test_app();
+        let bands = vec![0.9_f32; NUM_SPECTRUM_BANDS];
+
+        // Insert a pending entry with a timestamp far enough in the past.
+        let past = Instant::now() - SPECTRUM_LATENCY_COMPENSATION - Duration::from_millis(1);
+        app.spectrum_pending.push_back((past, bands));
+
+        app.drain_spectrum_pending();
+
+        // Target should now be updated
+        for &t in &app.spectrum_target {
+            assert!((t - 0.9).abs() < 0.001, "expected ~0.9, got {t}");
+        }
+        assert!(app.spectrum_pending.is_empty());
+    }
+
+    #[test]
+    fn spectrum_pending_keeps_unexpired_entries() {
+        let mut app = test_app();
+
+        // One expired, one fresh
+        let past = Instant::now() - SPECTRUM_LATENCY_COMPENSATION - Duration::from_millis(1);
+        app.spectrum_pending
+            .push_back((past, vec![0.3; NUM_SPECTRUM_BANDS]));
+        app.spectrum_pending
+            .push_back((Instant::now(), vec![0.9; NUM_SPECTRUM_BANDS]));
+
+        app.drain_spectrum_pending();
+
+        // First entry drained and applied, second still pending
+        assert_eq!(app.spectrum_pending.len(), 1);
+        for &t in &app.spectrum_target {
+            assert!((t - 0.3).abs() < 0.001, "expected ~0.3, got {t}");
         }
     }
 
