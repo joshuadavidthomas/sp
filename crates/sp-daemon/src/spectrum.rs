@@ -11,8 +11,11 @@ const FFT_SIZE: usize = 2048;
 const BANDS: usize = 32;
 const SAMPLE_RATE: u32 = 44100;
 
-/// Poll interval for spectrum analysis (~30 Hz).
-const POLL_INTERVAL: Duration = Duration::from_millis(33);
+/// Poll interval for spectrum analysis (~60 Hz, matches the TUI tick rate).
+/// At 44100 Hz / 2048 FFT size each window covers ~46ms of audio, so 60 Hz
+/// polls produce overlapping windows — that is fine and gives smoother
+/// spectral evolution.
+const POLL_INTERVAL: Duration = Duration::from_millis(16);
 
 /// Run the spectrum analysis broadcast loop.
 ///

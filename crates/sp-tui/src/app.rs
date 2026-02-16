@@ -206,10 +206,9 @@ const SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
 const LIBRARY_PAGE_SIZE: u32 = 50;
 /// Number of frequency bands for the spectrum visualizer.
 const NUM_SPECTRUM_BANDS: usize = 32;
-/// Smoothing factor for spectrum attack (rising toward target). Higher =
-/// faster convergence. Tuned for ~60fps tick rate with ~21Hz data.
-const SPECTRUM_ATTACK: f64 = 0.35;
 /// Smoothing factor for spectrum decay (falling toward target).
+/// Rising values use instant peak capture (no smoothing) so peaks appear
+/// on the same frame the data arrives — only falling values trail off.
 const SPECTRUM_DECAY: f64 = 0.12;
 /// Per-tick multiplier when no spectrum data is arriving (silence / paused).
 const SPECTRUM_SILENCE_DECAY: f64 = 0.88;
@@ -1215,8 +1214,12 @@ impl TuiApp {
 
     /// Interpolate displayed spectrum toward the target values.
     ///
-    /// Called every tick (~60fps). Uses fast attack / slow decay envelope
-    /// so rising bars snap quickly and falling bars trail smoothly.
+    /// Called every tick (~60fps). Uses **instant peak capture** for rising
+    /// values (bars snap to target on the same frame) and slow exponential
+    /// decay for falling values (bars trail off smoothly). This matches
+    /// how hardware spectrum analyzers work and eliminates perceived lag
+    /// between audio and visualization.
+    ///
     /// When all targets are zero (no audio / paused / disconnected),
     /// applies a faster multiplicative decay so bars fade to silence.
     fn smooth_spectrum(&mut self) {
@@ -1232,7 +1235,8 @@ impl TuiApp {
                     *current = 0.0;
                 }
             } else if target > *current {
-                *current += (target - *current) * SPECTRUM_ATTACK;
+                // Instant peak capture — no smoothing on the way up.
+                *current = target;
             } else {
                 *current += (target - *current) * SPECTRUM_DECAY;
             }
@@ -3082,22 +3086,20 @@ mod tests {
     }
 
     #[test]
-    fn smooth_spectrum_attack_moves_toward_target() {
+    fn smooth_spectrum_instant_peak_capture() {
         let mut app = test_app();
         // Set a target — displayed values start at zero
         for t in &mut app.spectrum_target {
             *t = 1.0;
         }
 
-        // Tick once
+        // Single tick should snap to target (instant peak capture)
         app.smooth_spectrum();
 
-        // Each band should have moved toward 1.0 by SPECTRUM_ATTACK
         for &v in &app.spectrum {
-            assert!(v > 0.0, "band should have risen from zero");
             assert!(
-                (v - SPECTRUM_ATTACK).abs() < 0.001,
-                "expected ~{SPECTRUM_ATTACK}, got {v}"
+                (v - 1.0).abs() < f64::EPSILON,
+                "expected instant snap to 1.0, got {v}"
             );
         }
     }
