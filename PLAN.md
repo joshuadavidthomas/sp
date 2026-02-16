@@ -638,10 +638,10 @@ impl Sink for AnalysisSink {
 
 ### 4.25.7 Verify
 
-- [ ] Spectrum bars move in response to actual audio (bass hits → low bands spike)
-- [ ] Smooth animation at 60fps despite 21Hz data rate
-- [ ] No audible latency or glitches from the analysis tap
-- [ ] Spectrum decays when paused, resumes when playing
+- [x] Spectrum bars move in response to actual audio (bass hits → low bands spike)
+- [x] Smooth animation at 60fps despite 21Hz data rate
+- [x] No audible latency or glitches from the analysis tap
+- [x] Spectrum decays when paused, resumes when playing
 - [ ] `cargo bench` confirms `analyze()` stays under 50µs
 
 ## Phase 4.5: TUI polish
