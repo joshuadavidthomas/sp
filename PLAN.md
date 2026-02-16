@@ -702,11 +702,87 @@ point is learning, not shipping.
   text hierarchy. Large track name (double-height using braille/block chars?),
   bright white artist, dim gray album. How dramatic can we get the contrast
   between levels? Test italic support (not all terminals render it).
+- [ ] **Theme prototype** — build 2-3 themes (default Spotify green, a
+  Catppuccin/pastel theme, a high-contrast theme) on the new theme
+  infrastructure. Switch between them live. Does the app feel different —
+  not just recolored, but like a different mood? Test that the contrast
+  hierarchy holds across light and dark themes.
 
-### 4.5.1 Application shell
+### 4.5.1 Theme engine
+
+Theming is infrastructure, not polish. Build it before the visual overhaul
+so every subsequent section renders through the theme, not hardcoded colors.
+
+The current `theme.rs` is 13 hardcoded colors and 17 style functions used
+in 68 places. Replace it with a real theme system that supports built-in
+themes, user-defined themes via config, and dynamic album-art-derived
+tinting at runtime.
+
+ftui already has `ColorToken` semantic indirection, `ThemePalette` with
+40+ slots, WCAG contrast utilities, and global atomic theme switching.
+We can build on that or build our own — either way, the API surface in
+sp-tui should be our own semantic tokens that make sense for a music player.
+
+**Theme palette — semantic colors for a music player:**
+- [ ] Background levels: `bg_deep` (deepest), `bg_base` (main), `bg_surface`
+  (cards/panels), `bg_overlay` (modal backdrop), `bg_highlight` (selection)
+- [ ] Foreground levels: `fg_primary` (track names, headers), `fg_secondary`
+  (artists, body), `fg_muted` (timestamps, metadata), `fg_disabled`
+- [ ] Accent: `accent` (primary brand color — green for Spotify theme),
+  `accent_secondary`, `accent_success`, `accent_warning`, `accent_error`
+- [ ] Music-specific: `progress_filled`, `progress_empty`, `spectrum_low`,
+  `spectrum_high`, `now_playing_indicator`, `volume_bar`
+- [ ] Dynamic: `art_dominant` (extracted from album art), `art_accent`
+  (secondary art color) — these override accent colors when available
+
+**Built-in themes:**
+- [ ] `spotify` — green accent on dark gray. The default. Feels like home.
+- [ ] `catppuccin-mocha` — pastel on warm dark. Cozy, popular in terminal
+  communities.
+- [ ] `dracula` — purple/pink on dark blue. Classic terminal theme.
+- [ ] `nord` — muted blue/cyan on dark slate. Calm, Nordic.
+- [ ] `gruvbox` — orange/yellow on warm brown. Retro, earthy.
+- [ ] `tokyo-night` — blue/purple on dark. Modern, clean.
+- [ ] `rose-pine` — pink/gold on dark. Elegant.
+- [ ] `high-contrast` — pure white/black with bold accent. Accessibility.
+- [ ] `light` — at least one light theme to prove the system works.
+
+**User-defined themes:**
+- [ ] TOML theme definition in config (`~/.config/sp/themes/my-theme.toml`
+  or inline in `config.toml` under `[theme.colors]`)
+- [ ] Minimal required fields with sensible defaults — user shouldn't need
+  to define 40 colors. Provide `accent` + `bg` + `fg` and derive the rest.
+  Advanced users can override any slot.
+- [ ] Validation: warn on low-contrast combinations (WCAG AA check)
+
+**Theme switching:**
+- [ ] `t` keybind to cycle through available themes
+- [ ] `T` or `Shift+T` to open theme picker (list of all themes with preview)
+- [ ] Persist selection in config
+- [ ] Instant switch — no restart required. Spectrum colors, progress bar,
+  all badges recompute on switch.
+
+**Album-art color integration:**
+- [ ] When album art is available, extract 1-2 dominant colors
+- [ ] Use dominant color to tint `accent` (or `progress_filled`, spectrum
+  gradient) while keeping the base theme's background/foreground
+- [ ] Configurable: `[theme] art_tinting = true/false` (default true)
+- [ ] Smooth transition when track changes — don't jolt between colors
+
+**Implementation:**
+- [ ] `Theme` struct with all palette fields + style factory methods
+- [ ] Store `Theme` in `TuiApp`, pass to all rendering functions
+- [ ] Refactor 68 call sites from `theme::border()` to `self.theme.border()`
+  (or pass `&Theme` to view helpers)
+- [ ] Spectrum gradient recomputed on theme change
+- [ ] Theme loading: built-in (compiled) + TOML (runtime) + art-derived
+  (dynamic overlay on active theme)
+
+### 4.5.2 Application shell
 
 Stop treating views as isolated full-screen pages. Build an app with
-persistent elements, like every real music player.
+persistent elements, like every real music player. All shell chrome
+renders through the theme engine.
 
 - [ ] Persistent now-playing bar at bottom — always visible across every
   view. Shows: album art thumbnail (small, 3-4 rows), track + artist,
@@ -727,7 +803,7 @@ persistent elements, like every real music player.
 - [ ] Minimum size handling — degrade gracefully below ~80×24. Hide
   spectrum, collapse art, shrink to essential info.
 
-### 4.5.2 Now Playing — the hero view
+### 4.5.3 Now Playing — the hero view
 
 This is the screen people stare at for hours. It should look like the
 album is playing, not like a form with fields.
@@ -754,7 +830,7 @@ album is playing, not like a form with fields.
   vertical whitespace between sections (art, metadata, progress,
   visualization) instead of boxes.
 
-### 4.5.3 Track lists — tables, not strings
+### 4.5.4 Track lists — tables, not strings
 
 Every list of tracks (search results, queue, library, playlists) should
 look like a real tracklist, not a log file.
@@ -778,7 +854,7 @@ look like a real tracklist, not a log file.
 - [ ] Hover/selection should feel responsive — no flicker, no repaint
   delay. Smooth like scrolling through a native app list.
 
-### 4.5.4 Overlays and feedback
+### 4.5.5 Overlays and feedback
 
 Real apps have layers. Search is a floating panel, not a destination.
 Every action gives feedback.
@@ -804,7 +880,7 @@ Every action gives feedback.
 - [ ] Help overlay (? or F1) — Modal with grouped keybindings by context.
   Clean layout, not a wall of text.
 
-### 4.5.5 Visual system and typography
+### 4.5.6 Visual system and typography
 
 Establish a consistent visual language. Every element should feel
 intentional, not accidental.
@@ -826,7 +902,7 @@ intentional, not accidental.
   `▶` play, `⏸` pause, `🔀` shuffle, `🔁` repeat, `♪` now playing,
   `🔊` volume. Not ASCII art, not emoji inconsistency.
 
-### 4.5.6 Audio visualizations
+### 4.5.7 Audio visualizations
 
 Go beyond spectrum bars. Cycle with `v` keybind. These should feel like
 the music is alive on screen.
@@ -853,7 +929,7 @@ the music is alive on screen.
   Lissajous (needs stereo channels), 3D wireframe reactive shapes
   (showcase has this), matrix rain (density follows music)
 
-### 4.5.7 Navigation
+### 4.5.8 Navigation
 
 - [ ] `/` or `Ctrl+K` invokes search overlay from any view
 - [ ] `d` invokes device picker overlay from any view
@@ -864,7 +940,7 @@ the music is alive on screen.
 - [ ] `Esc` closes any overlay, returns to previous state
 - [ ] Context-sensitive help updates when overlays are active
 
-### 4.5.8 Verify
+### 4.5.9 Verify
 
 - [ ] Close your eyes, open them, and it looks like a music player — not
   a TUI, not a terminal app, a music player
@@ -883,6 +959,12 @@ the music is alive on screen.
 - [ ] 1000+ track library scrolls instantly
 - [ ] Someone who uses Spotify desktop could sit down and navigate within
   30 seconds without reading docs
+- [ ] At least 3 built-in themes ship and all look intentional (not just
+  recolored — each has its own mood)
+- [ ] Custom TOML theme loads and renders correctly
+- [ ] Theme switching is instant — no flicker, no restart
+- [ ] Album-art tinting is subtle but noticeable when switching tracks
+- [ ] High-contrast theme is genuinely usable for accessibility
 
 ## Phase 5: Live with it
 
@@ -895,30 +977,24 @@ Polish, configuration, and reliability for daily use.
 - [ ] Playback settings — backend, bitrate, volume, device name, gapless
 - [ ] UI settings — screen mode, height, vim keys
 
-### 5.2 Theming
-
-- [ ] Theme section in config — accent, bg, fg, dimmed, progress colors
-- [ ] Apply theme to all views
-- [ ] Respect terminal default colors
-
-### 5.3 systemd integration
+### 5.2 systemd integration
 
 - [ ] Unit file for `sp daemon start`
 - [ ] Install instructions
 
-### 5.4 Caching
+### 5.3 Caching
 
 - [ ] Library data cached in daemon
 - [ ] Cache invalidation on interval or explicit refresh
 - [ ] Search results always fresh (no cache)
 
-### 5.5 Reliability
+### 5.4 Reliability
 
 - [ ] TUI reconnects if daemon restarts
 - [ ] Daemon handles client disconnects gracefully
 - [ ] Error messages for auth failures, network issues, no audio device
 
-### 5.6 Polish
+### 5.5 Polish
 
 - [ ] Layout tweaks
 - [ ] Edge cases — empty library, no internet, expired tokens
