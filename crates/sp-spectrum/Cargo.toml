@@ -1,0 +1,21 @@
+[package]
+name = "sp-spectrum"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "analyze"
+harness = false
+
+[dependencies]
+sp-core = { workspace = true }
+
+realfft = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }

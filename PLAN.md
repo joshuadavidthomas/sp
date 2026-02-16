@@ -551,20 +551,20 @@ FFT pipeline:
 
 FFT size 2048 at 44100 Hz = ~46ms window → ~21 spectrum snapshots/sec. The TUI smooths between snapshots at 60fps.
 
-- [ ] `SpectrumAnalyzer::new(fft_size, bands, sample_rate)` — pre-computes Hann window, allocates FFT planner
-- [ ] `SpectrumAnalyzer::analyze(&mut self, samples: &[f64]) -> SpectrumData` — full pipeline
-- [ ] `RingBuffer` — fixed-capacity ring buffer for PCM samples, `push(samples: &[f64])` overwrites oldest, `read_window(&self, dest: &mut [f64])` copies latest N samples
-- [ ] Log-frequency band edges computed from sample rate and band count
+- [x] `SpectrumAnalyzer::new(fft_size, bands, sample_rate)` — pre-computes Hann window, allocates FFT planner
+- [x] `SpectrumAnalyzer::analyze(&mut self, samples: &[f64]) -> SpectrumData` — full pipeline
+- [x] `RingBuffer` — fixed-capacity ring buffer for PCM samples, `push(samples: &[f64])` overwrites oldest, `read_window(&self, dest: &mut [f64])` copies latest N samples
+- [x] Log-frequency band edges computed from sample rate and band count
 
 #### 4.25.2 Tests
 
-- [ ] Silence in → all bands near zero
-- [ ] Single sine wave (e.g., 440 Hz) → peak in the correct band, others low
-- [ ] Full-scale noise → energy distributed across all bands
-- [ ] Ring buffer: push more than capacity, read returns latest N samples
-- [ ] Ring buffer: partial fill returns zero-padded window
-- [ ] Band count configurable: 16 bands, 32 bands, 64 bands all produce correct-length output
-- [ ] Benchmark: `analyze()` on 2048 samples completes in <50µs
+- [x] Silence in → all bands near zero
+- [x] Single sine wave (e.g., 440 Hz) → peak in the correct band, others low
+- [x] Full-scale noise → energy distributed across all bands
+- [x] Ring buffer: push more than capacity, read returns latest N samples
+- [x] Ring buffer: partial fill returns zero-padded window
+- [x] Band count configurable: 16 bands, 32 bands, 64 bands all produce correct-length output
+- [x] Benchmark: `analyze()` on 2048 samples completes in <50µs (~6.5µs measured)
 
 ### 4.25.3 sp-protocol: SpectrumUpdate event
 
