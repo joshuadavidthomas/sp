@@ -6,6 +6,7 @@ use sp_core::PlayState;
 use sp_core::Playlist;
 use sp_core::PlaylistId;
 use sp_core::SearchResults;
+use sp_core::SpectrumData;
 use sp_core::Track;
 
 /// All messages that drive TUI state transitions.
@@ -38,6 +39,8 @@ pub enum Msg {
     // Daemon events (from subscription)
     /// Playback state changed (pushed by daemon).
     StateChanged(Box<PlayState>),
+    /// Real-time frequency spectrum snapshot from audio analysis.
+    SpectrumUpdate(SpectrumData),
     /// Daemon is shutting down.
     DaemonShutdown,
 

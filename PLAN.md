@@ -568,13 +568,13 @@ FFT size 2048 at 44100 Hz = ~46ms window → ~21 spectrum snapshots/sec. The TUI
 
 ### 4.25.3 sp-protocol: SpectrumUpdate event
 
-- [ ] Add `Event::SpectrumUpdate(SpectrumData)` variant
-- [ ] Serde roundtrip tests
+- [x] Add `Event::SpectrumUpdate(SpectrumData)` variant
+- [x] Serde roundtrip tests
 
 #### 4.25.3 Tests
 
-- [ ] `Event::SpectrumUpdate` serde roundtrip
-- [ ] Known JSON tag format matches `"SpectrumUpdate"`
+- [x] `Event::SpectrumUpdate` serde roundtrip
+- [x] Known JSON tag format matches `"SpectrumUpdate"`
 
 ### 4.25.4 sp-spotify: AnalysisSink
 

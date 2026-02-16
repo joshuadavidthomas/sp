@@ -68,6 +68,11 @@ impl Subscription<Msg> for DaemonEventSub {
                         break;
                     }
                 }
+                Ok(Ok(Event::SpectrumUpdate(data))) => {
+                    if sender.send(Msg::SpectrumUpdate(data)).is_err() {
+                        break;
+                    }
+                }
                 Ok(Ok(Event::Shutdown)) => {
                     let _ = sender.send(Msg::DaemonShutdown);
                     break;
