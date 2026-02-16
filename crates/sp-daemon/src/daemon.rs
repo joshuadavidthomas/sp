@@ -1,15 +1,19 @@
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex as StdMutex;
 
 use sp_core::LibraryProvider;
 use sp_core::MusicProvider;
 use sp_core::PlaybackProvider;
 use sp_server::Server;
+use sp_spectrum::RingBuffer;
 use sp_spotify::SpotifyAuth;
 use sp_spotify::SpotifyProvider;
 
 use crate::DaemonConfig;
 use crate::DaemonError;
+use crate::spectrum;
 
 /// A daemon that runs a music provider behind a Unix socket server.
 ///
@@ -31,6 +35,7 @@ pub struct Daemon<P> {
     provider: P,
     socket_path: PathBuf,
     pid_path: PathBuf,
+    ring_buffer: Option<Arc<StdMutex<RingBuffer>>>,
 }
 
 impl<P> Daemon<P>
@@ -41,13 +46,29 @@ where
     ///
     /// Nothing is started until [`run`](Self::run) or
     /// [`run_until`](Self::run_until) is called.
+    ///
+    /// To enable real-time spectrum analysis, chain
+    /// [`with_ring_buffer`](Self::with_ring_buffer).
     #[must_use]
     pub fn new(provider: P, socket_path: PathBuf, pid_path: PathBuf) -> Self {
         Self {
             provider,
             socket_path,
             pid_path,
+            ring_buffer: None,
         }
+    }
+
+    /// Attach a shared audio ring buffer for spectrum analysis.
+    ///
+    /// When set, the daemon spawns a background task that reads audio
+    /// samples from the buffer, runs FFT analysis at ~30 Hz, and
+    /// broadcasts [`SpectrumUpdate`](sp_protocol::Event::SpectrumUpdate)
+    /// events to all connected clients.
+    #[must_use]
+    pub fn with_ring_buffer(mut self, ring: Arc<StdMutex<RingBuffer>>) -> Self {
+        self.ring_buffer = Some(ring);
+        self
     }
 
     /// Run the daemon until a shutdown signal (SIGTERM or SIGINT) is received.
@@ -80,11 +101,17 @@ where
     {
         let (server, handle) = Server::new(self.provider, self.socket_path, self.pid_path);
 
+        // Spawn spectrum analysis task if a ring buffer is available.
+        let spectrum_task = self.ring_buffer.map(|ring| {
+            let event_tx = handle.event_sender();
+            tokio::spawn(spectrum::broadcast_loop(ring, event_tx))
+        });
+
         let signal_handle = handle.clone();
 
         // Drop the original handle so its broadcast sender clone doesn't
         // keep the event channel open after the server shuts down. Only
-        // the server and the signal handler should hold senders.
+        // the server, signal handler, and spectrum task should hold senders.
         drop(handle);
 
         tokio::spawn(async move {
@@ -93,7 +120,13 @@ where
             signal_handle.shutdown();
         });
 
-        server.run().await.map_err(DaemonError::Server)
+        let result = server.run().await.map_err(DaemonError::Server);
+
+        if let Some(task) = spectrum_task {
+            task.abort();
+        }
+
+        result
     }
 }
 
@@ -115,7 +148,10 @@ pub async fn start(config: DaemonConfig) -> Result<(), DaemonError> {
     provider.start().await?;
     tracing::info!("connected to Spotify");
 
+    let ring = provider.ring_buffer();
+
     Daemon::new(provider, config.socket_path, config.pid_path)
+        .with_ring_buffer(ring)
         .run()
         .await
 }

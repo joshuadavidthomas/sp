@@ -1,6 +1,7 @@
 mod config;
 mod daemon;
 mod error;
+mod spectrum;
 
 pub use crate::config::DaemonConfig;
 pub use crate::daemon::Daemon;

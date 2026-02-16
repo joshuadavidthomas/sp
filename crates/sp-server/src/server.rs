@@ -198,6 +198,15 @@ impl ServerHandle {
         let _ = self.event_tx.send(event);
     }
 
+    /// Clone the event broadcast sender.
+    ///
+    /// Background tasks that need to push events independently of the
+    /// server (e.g., spectrum analysis) can use this sender directly.
+    #[must_use]
+    pub fn event_sender(&self) -> broadcast::Sender<Event> {
+        self.event_tx.clone()
+    }
+
     /// Signal the server to shut down gracefully.
     ///
     /// The server will push a [`Event::Shutdown`] to all clients, wait

@@ -91,6 +91,15 @@ impl RingBuffer {
     pub fn capacity(&self) -> usize {
         self.buf.len()
     }
+
+    /// Total number of samples ever written (saturates at `usize::MAX`).
+    ///
+    /// Useful for detecting whether new data has been pushed since the
+    /// last read — compare the returned value across calls.
+    #[must_use]
+    pub fn total_written(&self) -> usize {
+        self.len
+    }
 }
 
 #[cfg(test)]

@@ -10,7 +10,9 @@ workspace = true
 
 [dependencies]
 sp-core = { workspace = true }
+sp-protocol = { workspace = true }
 sp-server = { workspace = true }
+sp-spectrum = { workspace = true }
 sp-spotify = { workspace = true }
 
 thiserror = { workspace = true }
@@ -18,7 +20,6 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-sp-protocol = { workspace = true }
 sp-test = { workspace = true }
 
 libc = { workspace = true }
