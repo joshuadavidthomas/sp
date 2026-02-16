@@ -642,7 +642,7 @@ impl Sink for AnalysisSink {
 - [x] Smooth animation at 60fps despite 21Hz data rate
 - [x] No audible latency or glitches from the analysis tap
 - [x] Spectrum decays when paused, resumes when playing
-- [ ] `cargo bench` confirms `analyze()` stays under 50µs
+- [x] `cargo bench` confirms `analyze()` stays under 50µs (~5µs measured)
 
 ## Phase 4.5: TUI polish
 
