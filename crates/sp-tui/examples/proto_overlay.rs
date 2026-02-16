@@ -40,15 +40,12 @@ use ftui::text::Line;
 use ftui::text::Span;
 use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
-use ftui::widgets::input::TextInput;
 use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
 use ftui::widgets::progress::ProgressBar;
-use ftui::widgets::toast::Toast;
-use ftui::widgets::toast::ToastIcon;
-use ftui::widgets::toast::ToastPosition;
+
 
 // Colors
 const GREEN: PackedRgba = PackedRgba::rgb(30, 215, 96);
@@ -60,6 +57,9 @@ const DIM: PackedRgba = PackedRgba::rgb(60, 60, 60);
 const DEEP_BG: PackedRgba = PackedRgba::rgb(18, 18, 24);
 const SURFACE: PackedRgba = PackedRgba::rgb(35, 35, 48);
 const OVERLAY_BG: PackedRgba = PackedRgba::rgb(25, 25, 35);
+const YELLOW: PackedRgba = PackedRgba::rgb(255, 200, 60);
+const RED: PackedRgba = PackedRgba::rgb(255, 85, 85);
+const BLUE: PackedRgba = PackedRgba::rgb(100, 160, 255);
 
 const SEARCH_ITEMS: &[&str] = &[
     "Bohemian Rhapsody — Queen",
@@ -75,11 +75,11 @@ const SEARCH_ITEMS: &[&str] = &[
 ];
 
 const DEVICES: &[(&str, &str, bool)] = &[
-    ("This Computer", "💻", true),
-    ("Living Room Speaker", "🔊", false),
-    ("Kitchen Echo", "🔊", false),
-    ("iPhone", "📱", false),
-    ("Bedroom TV", "📺", false),
+    ("This Computer", "▸", true),
+    ("Living Room Speaker", "♪", false),
+    ("Kitchen Echo", "♪", false),
+    ("iPhone", "◦", false),
+    ("Bedroom TV", "◦", false),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,52 +89,63 @@ enum Overlay {
     Devices,
 }
 
+#[derive(Clone, Copy)]
+enum ToastLevel {
+    Info,
+    Success,
+    Warning,
+    Danger,
+}
+
+impl ToastLevel {
+    fn accent(self) -> PackedRgba {
+        match self {
+            Self::Info => BLUE,
+            Self::Success => GREEN,
+            Self::Warning => YELLOW,
+            Self::Danger => RED,
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Info => "i",
+            Self::Success => "·",
+            Self::Warning => "!",
+            Self::Danger => "×",
+        }
+    }
+}
+
 struct ActiveToast {
-    toast: Toast,
+    title: String,
+    message: String,
+    level: ToastLevel,
     created: Instant,
 }
 
 #[derive(Debug)]
 enum Msg {
     Tick,
-    OpenSearch,
-    OpenDevices,
-    CloseOverlay,
-    OverlayNext,
-    OverlayPrev,
-    SearchType(char),
-    SearchBackspace,
-    FireVolumeToast,
-    FireShuffleToast,
-    FireTransferToast,
-    Quit,
+    Key(RawKey),
     Ignored,
+}
+
+/// Raw key event — dispatched in `update()` based on overlay state.
+#[derive(Debug, Clone, Copy)]
+struct RawKey {
+    code: KeyCode,
+    ctrl: bool,
 }
 
 impl From<Event> for Msg {
     fn from(event: Event) -> Self {
         match event {
             Event::Tick => Msg::Tick,
-            Event::Key(key) => {
-                // Ctrl+K for search
-                if key.code == KeyCode::Char('k') && key.modifiers.contains(Modifiers::CONTROL) {
-                    return Msg::OpenSearch;
-                }
-                match key.code {
-                    KeyCode::Char('q') => Msg::Quit,
-                    KeyCode::Char('/') => Msg::OpenSearch,
-                    KeyCode::Char('d') => Msg::OpenDevices,
-                    KeyCode::Char('v') => Msg::FireVolumeToast,
-                    KeyCode::Char('s') => Msg::FireShuffleToast,
-                    KeyCode::Char('t') => Msg::FireTransferToast,
-                    KeyCode::Escape => Msg::CloseOverlay,
-                    KeyCode::Char('j') | KeyCode::Down => Msg::OverlayNext,
-                    KeyCode::Char('k') | KeyCode::Up => Msg::OverlayPrev,
-                    KeyCode::Backspace => Msg::SearchBackspace,
-                    KeyCode::Char(c) => Msg::SearchType(c),
-                    _ => Msg::Ignored,
-                }
-            }
+            Event::Key(key) => Msg::Key(RawKey {
+                code: key.code,
+                ctrl: key.modifiers.contains(Modifiers::CTRL),
+            }),
             _ => Msg::Ignored,
         }
     }
@@ -161,69 +172,23 @@ impl Model for Proto {
         match msg {
             Msg::Tick => {
                 self.tick += 1;
-                // Expire old toasts
-                self.toasts.retain(|t| t.created.elapsed() < Duration::from_secs(3));
+                self.toasts.retain(|t| t.created.elapsed() < Duration::from_secs(4));
             }
-            Msg::OpenSearch => {
-                self.overlay = Overlay::Search;
-                self.search_query.clear();
-                self.search_list_state.select(Some(0));
-            }
-            Msg::OpenDevices => {
-                self.overlay = Overlay::Devices;
-                self.device_list_state.select(Some(0));
-            }
-            Msg::CloseOverlay => self.overlay = Overlay::None,
-            Msg::OverlayNext => {
-                let count = match self.overlay {
-                    Overlay::Search => SEARCH_ITEMS.len(),
-                    Overlay::Devices => DEVICES.len(),
-                    Overlay::None => 0,
-                };
-                if count > 0 {
-                    let state = match self.overlay {
-                        Overlay::Search => &mut self.search_list_state,
-                        Overlay::Devices => &mut self.device_list_state,
-                        Overlay::None => return Cmd::none(),
-                    };
-                    let next = state.selected().map_or(0, |i| (i + 1).min(count - 1));
-                    state.select(Some(next));
-                }
-            }
-            Msg::OverlayPrev => {
-                let state = match self.overlay {
-                    Overlay::Search => &mut self.search_list_state,
-                    Overlay::Devices => &mut self.device_list_state,
-                    Overlay::None => return Cmd::none(),
-                };
-                let prev = state.selected().map_or(0, |i| i.saturating_sub(1));
-                state.select(Some(prev));
-            }
-            Msg::SearchType(c) => {
-                if self.overlay == Overlay::Search {
-                    self.search_query.push(c);
-                }
-            }
-            Msg::SearchBackspace => {
-                if self.overlay == Overlay::Search {
-                    self.search_query.pop();
-                }
-            }
-            Msg::FireVolumeToast => self.add_toast("🔊 Volume 75%"),
-            Msg::FireShuffleToast => self.add_toast("🔀 Shuffle on"),
-            Msg::FireTransferToast => self.add_toast("📱 Transferred to Living Room"),
-            Msg::Quit => return Cmd::quit(),
+            Msg::Key(key) => return self.handle_key(key),
             Msg::Ignored => {}
         }
         Cmd::none()
     }
 
     fn view(&self, frame: &mut Frame) {
+        // Hide cursor by default
+        frame.cursor_visible = false;
+
         let area = Rect::new(0, 0, frame.width(), frame.height());
         fill_bg(area, frame, DEEP_BG);
 
         // Background: fake now-playing view
-        self.render_background(area, frame);
+        Self::render_background(area, frame);
 
         // Overlay on top
         match self.overlay {
@@ -238,19 +203,95 @@ impl Model for Proto {
 }
 
 impl Proto {
-    fn add_toast(&mut self, message: &str) {
+    fn handle_key(&mut self, key: RawKey) -> Cmd<Msg> {
+        // Ctrl+K always opens search
+        if key.ctrl && key.code == KeyCode::Char('k') {
+            self.overlay = Overlay::Search;
+            self.search_query.clear();
+            self.search_list_state.select(Some(0));
+            return Cmd::none();
+        }
+
+        match self.overlay {
+            // Search overlay: most keys type into the query
+            Overlay::Search => match key.code {
+                KeyCode::Escape => self.overlay = Overlay::None,
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.list_next(&mut self.search_list_state.clone(), SEARCH_ITEMS.len());
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.list_prev(&mut self.search_list_state.clone());
+                }
+                KeyCode::Backspace => { self.search_query.pop(); }
+                KeyCode::Char(c) => self.search_query.push(c),
+                _ => {}
+            },
+            // Device overlay: navigation only
+            Overlay::Devices => match key.code {
+                KeyCode::Escape | KeyCode::Char('q') => self.overlay = Overlay::None,
+                KeyCode::Char('j') | KeyCode::Down => {
+                    self.list_next(&mut self.device_list_state.clone(), DEVICES.len());
+                }
+                KeyCode::Char('k') | KeyCode::Up => {
+                    self.list_prev(&mut self.device_list_state.clone());
+                }
+                _ => {}
+            },
+            // No overlay: global shortcuts
+            Overlay::None => match key.code {
+                KeyCode::Char('q') => return Cmd::quit(),
+                KeyCode::Char('/') => {
+                    self.overlay = Overlay::Search;
+                    self.search_query.clear();
+                    self.search_list_state.select(Some(0));
+                }
+                KeyCode::Char('d') => {
+                    self.overlay = Overlay::Devices;
+                    self.device_list_state.select(Some(0));
+                }
+                KeyCode::Char('v') => self.add_toast("Volume", "Set to 75%", ToastLevel::Info),
+                KeyCode::Char('s') => self.add_toast("Shuffle", "Playback shuffle has been enabled for the current queue", ToastLevel::Success),
+                KeyCode::Char('t') => self.add_toast("Transfer", "Playback transferred to Living Room Speaker", ToastLevel::Info),
+                KeyCode::Char('w') => self.add_toast("No Device", "Could not find an active playback device on your account", ToastLevel::Warning),
+                KeyCode::Char('e') => self.add_toast("Connection Lost", "The connection to Spotify was interrupted. Retrying in 5s...", ToastLevel::Danger),
+                _ => {}
+            },
+        }
+        Cmd::none()
+    }
+
+    fn list_next(&mut self, state: &mut ListState, count: usize) {
+        if count > 0 {
+            let next = state.selected().map_or(0, |i| (i + 1).min(count - 1));
+            // Update the real state, not the clone
+            match self.overlay {
+                Overlay::Search => self.search_list_state.select(Some(next)),
+                Overlay::Devices => self.device_list_state.select(Some(next)),
+                Overlay::None => {}
+            }
+        }
+    }
+
+    fn list_prev(&mut self, state: &mut ListState) {
+        let prev = state.selected().map_or(0, |i| i.saturating_sub(1));
+        match self.overlay {
+            Overlay::Search => self.search_list_state.select(Some(prev)),
+            Overlay::Devices => self.device_list_state.select(Some(prev)),
+            Overlay::None => {}
+        }
+    }
+
+    fn add_toast(&mut self, title: &str, message: &str, level: ToastLevel) {
         self.next_toast_id += 1;
-        let toast = Toast::new(message)
-            .position(ToastPosition::BottomRight)
-            .duration(Duration::from_secs(3))
-            .style(Style::new().fg(WHITE).bg(SURFACE));
         self.toasts.push(ActiveToast {
-            toast,
+            title: title.to_string(),
+            message: message.to_string(),
+            level,
             created: Instant::now(),
         });
     }
 
-    fn render_background(&self, area: Rect, frame: &mut Frame) {
+    fn render_background(area: Rect, frame: &mut Frame) {
         let rows = Flex::vertical()
             .constraints([
                 Constraint::Fixed(1), // track name
@@ -293,7 +334,7 @@ impl Proto {
         ];
         Paragraph::new(Line::from_spans(status_spans)).render(rows[5], frame);
 
-        Paragraph::new("/ search  d devices  v/s/t toasts  q quit")
+        Paragraph::new("/ search  d devices  v/s/t/w/e toasts  q quit")
             .style(Style::new().fg(DIM))
             .render(rows[7], frame);
     }
@@ -303,8 +344,8 @@ impl Proto {
         dim_area(area, frame, 0.3);
 
         // Centered overlay — Cmd+K / Spotlight style
-        let overlay_w = area.width.min(60).max(30);
-        let overlay_h = area.height.min(16).max(8);
+        let overlay_w = area.width.clamp(30, 60);
+        let overlay_h = area.height.clamp(8, 16);
         let overlay_x = area.x + (area.width.saturating_sub(overlay_w)) / 2;
         let overlay_y = area.y + area.height / 5; // Upper third, not centered
         let overlay = Rect::new(overlay_x, overlay_y, overlay_w, overlay_h);
@@ -325,12 +366,12 @@ impl Proto {
         // Search input
         let prompt = if self.search_query.is_empty() {
             vec![
-                Span::styled("🔍 ", Style::new().fg(GREEN)),
+                Span::styled("> ", Style::new().fg(GREEN)),
                 Span::styled("Search…", Style::new().fg(MUTED)),
             ]
         } else {
             vec![
-                Span::styled("🔍 ", Style::new().fg(GREEN)),
+                Span::styled("> ", Style::new().fg(GREEN)),
                 Span::styled(&self.search_query, Style::new().fg(WHITE)),
                 Span::styled("│", Style::new().fg(GREEN)), // fake cursor
             ]
@@ -380,7 +421,7 @@ impl Proto {
     fn render_device_overlay(&self, area: Rect, frame: &mut Frame) {
         dim_area(area, frame, 0.3);
 
-        let overlay_w = area.width.min(40).max(25);
+        let overlay_w = area.width.clamp(25, 40);
         let overlay_h = (DEVICES.len() as u16 + 4).min(area.height);
         let overlay_x = area.x + (area.width.saturating_sub(overlay_w)) / 2;
         let overlay_y = area.y + (area.height.saturating_sub(overlay_h)) / 2;
@@ -440,49 +481,122 @@ impl Proto {
     }
 
     fn render_toasts(&self, area: Rect, frame: &mut Frame) {
-        // Stack toasts from bottom-right, going up
-        let mut y_offset = 2_u16; // from bottom
+        let toast_w: u16 = 40; // consistent width
+        let pad_h: u16 = 2; // horizontal padding (each side)
+        let pad_v: u16 = 1; // vertical padding (top and bottom)
+        let content_w = toast_w.saturating_sub(pad_h * 2 + 1) as usize; // -1 for left edge
+        let mut y_offset = 2_u16;
+
         for active_toast in self.toasts.iter().rev() {
             let elapsed = active_toast.created.elapsed();
-            if elapsed >= Duration::from_secs(3) {
+            if elapsed >= Duration::from_secs(4) {
                 continue;
             }
 
-            let msg = &active_toast.toast;
-            let (tw, _th) = msg.calculate_dimensions();
-            let toast_w = tw.min(area.width.saturating_sub(4)).max(10);
-            let toast_h = 1_u16;
-            let toast_x = area.right().saturating_sub(toast_w + 2);
-            let toast_y = area.bottom().saturating_sub(y_offset + toast_h);
+            // Word-wrap the message into lines that fit content_w
+            let wrapped = wrap_text(&active_toast.message, content_w);
+            // title (1) + blank line between title and body (1) + wrapped lines
+            let body_lines = wrapped.len() as u16;
+            let inner_h = 1 + 1 + body_lines; // title + gap + body
+            let outer_h = inner_h + pad_v * 2;
 
-            if toast_y <= area.y {
+            let outer_x = area.right().saturating_sub(toast_w + 2);
+            let outer_y = area.bottom().saturating_sub(y_offset + outer_h);
+            if outer_y <= area.y {
                 break;
             }
 
-            let toast_area = Rect::new(toast_x, toast_y, toast_w, toast_h);
+            let outer = Rect::new(outer_x, outer_y, toast_w, outer_h);
 
-            // Fade effect: dim as it ages
-            let age = elapsed.as_secs_f64() / 3.0;
-            let alpha = if age > 0.8 {
-                1.0 - (age - 0.8) / 0.2 // fade out in last 20%
+            // Fade effect
+            let age = elapsed.as_secs_f64() / 4.0;
+            let alpha = if age > 0.92 {
+                1.0 - (age - 0.92) / 0.08
             } else {
                 1.0
             };
 
+            let accent = active_toast.level.accent();
+            let prefix = active_toast.level.prefix();
             let fg = fade_color(WHITE, alpha);
-            let bg = SURFACE;
-            fill_bg(toast_area, frame, bg);
-            // Manually render the message text (Toast widget wants full render control,
-            // but for the prototype we just show the text)
-            if let Some(text) = active_toast.toast.content.message.as_ref() {
-                Paragraph::new(text.as_str())
-                    .style(Style::new().fg(fg))
-                    .render(toast_area, frame);
+            let fg_muted = fade_color(SECONDARY, alpha);
+            let accent_fg = fade_color(accent, alpha);
+            let bg = blend_color(SURFACE, DEEP_BG, alpha);
+            fill_bg(outer, frame, bg);
+
+            // Colored left edge
+            for y in outer.y..outer.bottom() {
+                frame.buffer.set(
+                    outer.x,
+                    y,
+                    Cell::from_char('▌').with_fg(accent_fg).with_bg(bg),
+                );
             }
 
-            y_offset += toast_h + 1;
+            let content_x = outer.x + pad_h;
+            let content_y = outer.y + pad_v;
+
+            // Title line: prefix + title
+            let title_line = Line::from_spans(vec![
+                Span::styled(prefix, Style::new().fg(accent_fg).attrs(StyleFlags::BOLD)),
+                Span::styled(" ", Style::new()),
+                Span::styled(active_toast.title.as_str(), Style::new().fg(fg).attrs(StyleFlags::BOLD)),
+            ]);
+            Paragraph::new(title_line).render(
+                Rect::new(content_x, content_y, content_w as u16, 1),
+                frame,
+            );
+
+            // Wrapped body lines
+            for (i, line) in wrapped.iter().enumerate() {
+                let line_y = content_y + 2 + i as u16; // +2 = title + gap
+                Paragraph::new(line.as_str())
+                    .style(Style::new().fg(fg_muted))
+                    .render(Rect::new(content_x, line_y, content_w as u16, 1), frame);
+            }
+
+            y_offset += outer_h + 1;
         }
     }
+}
+
+/// Word-wrap text to fit within `max_width` characters.
+/// Breaks on word boundaries when possible, hard-breaks long words.
+fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
+    if max_width == 0 {
+        return vec![];
+    }
+    let mut lines = Vec::new();
+    let mut current = String::new();
+
+    for word in text.split_whitespace() {
+        if current.is_empty() {
+            if word.len() > max_width {
+                // Hard-break long words
+                let mut remaining = word;
+                while remaining.len() > max_width {
+                    lines.push(remaining[..max_width].to_string());
+                    remaining = &remaining[max_width..];
+                }
+                current = remaining.to_string();
+            } else {
+                current = word.to_string();
+            }
+        } else if current.len() + 1 + word.len() <= max_width {
+            current.push(' ');
+            current.push_str(word);
+        } else {
+            lines.push(current);
+            current = word.to_string();
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
 }
 
 fn fill_bg(area: Rect, frame: &mut Frame, color: PackedRgba) {
@@ -516,12 +630,18 @@ fn dim_color(c: PackedRgba, factor: f64) -> PackedRgba {
 }
 
 fn fade_color(c: PackedRgba, alpha: f64) -> PackedRgba {
-    let alpha = alpha.clamp(0.0, 1.0);
-    PackedRgba::rgba(
-        (f64::from(c.r()) * alpha) as u8,
-        (f64::from(c.g()) * alpha) as u8,
-        (f64::from(c.b()) * alpha) as u8,
-        c.a(),
+    blend_color(c, DEEP_BG, alpha)
+}
+
+/// Lerp from `to` (alpha=0) to `from` (alpha=1).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn blend_color(from: PackedRgba, to: PackedRgba, alpha: f64) -> PackedRgba {
+    let a = alpha.clamp(0.0, 1.0);
+    let lerp = |f: u8, t: u8| -> u8 { (f64::from(t) + (f64::from(f) - f64::from(t)) * a) as u8 };
+    PackedRgba::rgb(
+        lerp(from.r(), to.r()),
+        lerp(from.g(), to.g()),
+        lerp(from.b(), to.b()),
     )
 }
 
