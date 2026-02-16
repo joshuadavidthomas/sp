@@ -131,6 +131,163 @@ impl Theme {
         }
     }
 
+    /// Catppuccin Mocha — pastel accents on warm dark background.
+    ///
+    /// Mauve as primary accent, with the full Catppuccin pastel palette
+    /// for semantic colors. Warmer and softer than the Spotify theme.
+    #[must_use]
+    pub fn catppuccin_mocha() -> Self {
+        // Catppuccin Mocha palette
+        let base = PackedRgba::rgb(30, 30, 46);
+        let crust = PackedRgba::rgb(17, 17, 27);
+        let surface0 = PackedRgba::rgb(49, 50, 68);
+        let surface1 = PackedRgba::rgb(69, 71, 90);
+        let text = PackedRgba::rgb(205, 214, 244);
+        let subtext1 = PackedRgba::rgb(186, 194, 222);
+        let subtext0 = PackedRgba::rgb(166, 173, 200);
+        let overlay1 = PackedRgba::rgb(127, 132, 156);
+        let overlay0 = PackedRgba::rgb(108, 112, 134);
+        let mauve = PackedRgba::rgb(203, 166, 247);
+        let green = PackedRgba::rgb(166, 227, 161);
+        let yellow = PackedRgba::rgb(249, 226, 175);
+        let red = PackedRgba::rgb(243, 139, 168);
+        let pink = PackedRgba::rgb(245, 194, 231);
+        let blue = PackedRgba::rgb(137, 180, 250);
+
+        Self {
+            bg_deep: crust,
+            bg_base: base,
+            bg_surface: surface0,
+            bg_overlay: PackedRgba::rgba(17, 17, 27, 128),
+            bg_highlight: PackedRgba::rgba(203, 166, 247, 40),
+
+            fg_primary: text,
+            fg_secondary: subtext1,
+            fg_muted: subtext0,
+            fg_dim: overlay1,
+            fg_disabled: overlay0,
+
+            accent: mauve,
+            accent_success: green,
+            accent_warning: yellow,
+            accent_error: red,
+
+            progress_bar: mauve,
+            progress_bar_bg: surface1,
+            spectrum_low: blue,
+            spectrum_high: pink,
+            now_playing_indicator: mauve,
+
+            debug_border_color: PackedRgba::rgb(137, 180, 250),
+            debug_label: overlay1,
+            debug_value: subtext1,
+            debug_warn: yellow,
+        }
+    }
+
+    /// Nord — muted blue/cyan accents on dark slate.
+    ///
+    /// Frost blue (nord8) as primary accent. Subdued and restrained,
+    /// with the characteristic Nord blue tint across all surfaces.
+    #[must_use]
+    pub fn nord() -> Self {
+        // Nord palette — semantic aliases for the numbered constants.
+        // Polar Night (dark backgrounds)
+        let polar_deep = PackedRgba::rgb(46, 52, 64); // nord0
+        let polar_mid = PackedRgba::rgb(59, 66, 82); // nord1
+        let polar_bright = PackedRgba::rgb(67, 76, 94); // nord2
+        let polar_light = PackedRgba::rgb(76, 86, 106); // nord3
+        // Snow Storm (light foregrounds)
+        let snow_dim = PackedRgba::rgb(216, 222, 233); // nord4
+        let snow_mid = PackedRgba::rgb(229, 233, 240); // nord5
+        let snow_bright = PackedRgba::rgb(236, 239, 244); // nord6
+        // Frost (blue accents)
+        let frost_accent = PackedRgba::rgb(136, 192, 208); // nord8
+        let frost_muted = PackedRgba::rgb(129, 161, 193); // nord9
+        // Aurora (semantic colors)
+        let aurora_red = PackedRgba::rgb(191, 97, 106); // nord11
+        let aurora_yellow = PackedRgba::rgb(235, 203, 139); // nord13
+        let aurora_green = PackedRgba::rgb(163, 190, 140); // nord14
+        let aurora_purple = PackedRgba::rgb(180, 142, 173); // nord15
+
+        Self {
+            bg_deep: PackedRgba::rgb(36, 40, 50),
+            bg_base: polar_deep,
+            bg_surface: polar_mid,
+            bg_overlay: PackedRgba::rgba(36, 40, 50, 128),
+            bg_highlight: PackedRgba::rgba(136, 192, 208, 40),
+
+            fg_primary: snow_bright,
+            fg_secondary: snow_mid,
+            fg_muted: snow_dim,
+            fg_dim: polar_light,
+            fg_disabled: polar_bright,
+
+            accent: frost_accent,
+            accent_success: aurora_green,
+            accent_warning: aurora_yellow,
+            accent_error: aurora_red,
+
+            progress_bar: frost_accent,
+            progress_bar_bg: polar_bright,
+            spectrum_low: frost_accent,
+            spectrum_high: aurora_purple,
+            now_playing_indicator: frost_accent,
+
+            debug_border_color: frost_muted,
+            debug_label: polar_light,
+            debug_value: snow_dim,
+            debug_warn: aurora_yellow,
+        }
+    }
+
+    /// High contrast — pure white on black with bold accent.
+    ///
+    /// Maximum readability for accessibility. No subtle grays; every
+    /// foreground level is clearly distinguishable from the background.
+    /// Cyan accent for high visibility without red-green dependency.
+    #[must_use]
+    pub fn high_contrast() -> Self {
+        let white = PackedRgba::rgb(255, 255, 255);
+        let light_gray = PackedRgba::rgb(200, 200, 200);
+        let mid_gray = PackedRgba::rgb(150, 150, 150);
+        let dark_gray = PackedRgba::rgb(100, 100, 100);
+        let dim_gray = PackedRgba::rgb(70, 70, 70);
+        let black = PackedRgba::rgb(0, 0, 0);
+        let near_black = PackedRgba::rgb(15, 15, 15);
+        let accent = PackedRgba::rgb(0, 255, 255); // Cyan — visible, no red-green issue
+
+        Self {
+            bg_deep: black,
+            bg_base: near_black,
+            bg_surface: PackedRgba::rgb(30, 30, 30),
+            bg_overlay: PackedRgba::rgba(0, 0, 0, 180),
+            bg_highlight: PackedRgba::rgba(0, 255, 255, 50),
+
+            fg_primary: white,
+            fg_secondary: light_gray,
+            fg_muted: mid_gray,
+            fg_dim: dark_gray,
+            fg_disabled: dim_gray,
+
+            accent,
+            accent_success: PackedRgba::rgb(0, 255, 0),
+            accent_warning: PackedRgba::rgb(255, 255, 0),
+            accent_error: PackedRgba::rgb(255, 0, 0),
+
+            progress_bar: accent,
+            progress_bar_bg: dim_gray,
+            spectrum_low: accent,
+            spectrum_high: PackedRgba::rgb(255, 0, 255), // Magenta
+            now_playing_indicator: accent,
+
+            debug_border_color: accent,
+            debug_label: dark_gray,
+            debug_value: light_gray,
+            debug_warn: PackedRgba::rgb(255, 255, 0),
+        }
+    }
+
     // Style factory methods
     //
     // Each method composes palette fields into a `Style`. These mirror the
@@ -444,24 +601,7 @@ mod tests {
 
     #[test]
     fn foreground_hierarchy_descends() {
-        // Primary > secondary > muted > dim > disabled
-        // Verify each level is dimmer than the previous (sum of RGB channels decreases).
-        let t = Theme::spotify();
-        let levels = [
-            t.fg_primary,
-            t.fg_secondary,
-            t.fg_muted,
-            t.fg_dim,
-            t.fg_disabled,
-        ];
-        for pair in levels.windows(2) {
-            let brighter = u32::from(pair[0].r()) + u32::from(pair[0].g()) + u32::from(pair[0].b());
-            let dimmer = u32::from(pair[1].r()) + u32::from(pair[1].g()) + u32::from(pair[1].b());
-            assert!(
-                brighter > dimmer,
-                "foreground hierarchy broken: {brighter} should be > {dimmer}"
-            );
-        }
+        verify_foreground_hierarchy(&Theme::spotify());
     }
 
     #[test]
@@ -491,5 +631,83 @@ mod tests {
         let t = Theme::spotify();
         let t2 = t; // Copy
         assert_eq!(t, t2); // Both still usable
+    }
+
+    #[test]
+    fn catppuccin_mocha_hierarchy_descends() {
+        verify_foreground_hierarchy(&Theme::catppuccin_mocha());
+    }
+
+    #[test]
+    fn nord_hierarchy_descends() {
+        verify_foreground_hierarchy(&Theme::nord());
+    }
+
+    #[test]
+    fn high_contrast_hierarchy_descends() {
+        verify_foreground_hierarchy(&Theme::high_contrast());
+    }
+
+    #[test]
+    fn all_themes_are_distinct() {
+        let themes = [
+            Theme::spotify(),
+            Theme::catppuccin_mocha(),
+            Theme::nord(),
+            Theme::high_contrast(),
+        ];
+        for (i, a) in themes.iter().enumerate() {
+            for (j, b) in themes.iter().enumerate() {
+                if i != j {
+                    assert_ne!(a, b, "themes {i} and {j} should differ");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn catppuccin_mocha_uses_pastel_accent() {
+        let t = Theme::catppuccin_mocha();
+        // Mauve accent — neither pure white nor pure black
+        assert_ne!(t.accent, PackedRgba::rgb(255, 255, 255));
+        assert_ne!(t.accent, PackedRgba::rgb(0, 0, 0));
+        // Mauve has high blue channel
+        assert!(t.accent.b() > 200);
+    }
+
+    #[test]
+    fn nord_uses_frost_accent() {
+        let t = Theme::nord();
+        // Nord8 (frost blue) as accent — distinctive blue-cyan
+        assert!(t.accent.b() > t.accent.r());
+        assert!(t.accent.g() > t.accent.r());
+    }
+
+    #[test]
+    fn high_contrast_uses_pure_endpoints() {
+        let t = Theme::high_contrast();
+        // Primary fg is pure white
+        assert_eq!(t.fg_primary, PackedRgba::rgb(255, 255, 255));
+        // Deep bg is pure black
+        assert_eq!(t.bg_deep, PackedRgba::rgb(0, 0, 0));
+    }
+
+    /// Verify that the five foreground levels strictly descend in brightness.
+    fn verify_foreground_hierarchy(t: &Theme) {
+        let levels = [
+            t.fg_primary,
+            t.fg_secondary,
+            t.fg_muted,
+            t.fg_dim,
+            t.fg_disabled,
+        ];
+        for pair in levels.windows(2) {
+            let brighter = u32::from(pair[0].r()) + u32::from(pair[0].g()) + u32::from(pair[0].b());
+            let dimmer = u32::from(pair[1].r()) + u32::from(pair[1].g()) + u32::from(pair[1].b());
+            assert!(
+                brighter > dimmer,
+                "foreground hierarchy broken: {brighter} should be > {dimmer}"
+            );
+        }
     }
 }

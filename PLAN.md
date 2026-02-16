@@ -714,18 +714,18 @@ tinting at runtime.
 Define the `Theme` struct with all semantic palette fields. No serde yet,
 just the data structure and a `spotify()` constructor.
 
-- [ ] `Theme` struct in `sp-tui/src/theme.rs` with:
+- [x] `Theme` struct in `sp-tui/src/theme.rs` with:
   - Background levels: `bg_deep`, `bg_base`, `bg_surface`, `bg_overlay`,
     `bg_highlight`
   - Foreground levels: `fg_primary`, `fg_secondary`, `fg_muted`, `fg_dim`,
     `fg_disabled`
   - Accent: `accent`, `accent_success`, `accent_warning`, `accent_error`
-  - Music-specific: `progress_filled`, `progress_empty`, `spectrum_low`,
+  - Music-specific: `progress_bar`, `progress_bar_bg`, `spectrum_low`,
     `spectrum_high`, `now_playing_indicator`
   - Toast level colors: reuse `accent` (info), `accent_success`,
     `accent_warning`, `accent_error`
-- [ ] `Theme::spotify()` — the default, matching prototype colors
-- [ ] Style factory methods on `Theme` replacing the 17 free functions:
+- [x] `Theme::spotify()` — the default, matching prototype colors
+- [x] Style factory methods on `Theme` replacing the 17 free functions:
   `track_name()`, `artist()`, `album()`, `body()`, `muted()`, `help()`,
   `error()`, `playing()`, `paused()`, `border()`, `border_focused()`,
   `list_selected()`, `list_normal()`, `active_badge()`, `search_header()`,
