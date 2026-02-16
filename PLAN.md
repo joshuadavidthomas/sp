@@ -675,6 +675,18 @@ Take the TUI from functional prototype to something you'd actually want to look 
 - [ ] Bold/italic for typographic hierarchy (title vs. artist vs. album)
 - [ ] Loading indicators for in-flight searches, commands, and connection attempts
 - [ ] Smooth spectrum visualizer decay and color transitions
+- [ ] Audio visualization modes — cycle with a keybind (`v`). Investigate what's possible in a terminal, from practical to wild:
+  - Spectrum variations: mirrored bars, dot peaks, smoothed curve
+  - Waveform / oscilloscope (raw samples, not FFT)
+  - Spectrogram waterfall (time × frequency heatmap scrolling left)
+  - VU meter / loudness bars (peak + RMS)
+  - Particle systems — dots that spawn from bars and float/fall with gravity
+  - Flame / smoke — spectrum drives a rising cellular automata
+  - Circular / radial spectrum (bars radiating from center, braille canvas)
+  - Lissajous / stereo phase scope (L vs R channel as X/Y plot)
+  - Matrix rain where density/speed follows the music
+  - ASCII art reactive patterns (Moiré, interference, spirals)
+  - Determine which need new daemon-side data (raw waveform, stereo channels, peak/RMS) vs. reusing existing FFT bands
 
 ### 4.5.5 Navigation and help
 
