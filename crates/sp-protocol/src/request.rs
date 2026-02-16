@@ -5,6 +5,7 @@ use serde::Serialize;
 use sp_core::AlbumId;
 use sp_core::ArtistId;
 use sp_core::DeviceId;
+use sp_core::PlaylistId;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 use sp_core::TrackId;
@@ -34,6 +35,8 @@ pub enum Request {
     GetSavedAlbums { offset: u32, limit: u32 },
     GetAlbumTracks { album_id: AlbumId },
     GetArtistAlbums { artist_id: ArtistId },
+    GetSavedPlaylists { offset: u32, limit: u32 },
+    GetPlaylistTracks { playlist_id: PlaylistId },
 }
 
 #[cfg(test)]
@@ -197,6 +200,27 @@ mod tests {
     fn get_artist_albums_serde_roundtrip() {
         let req = Request::GetArtistAlbums {
             artist_id: sp_core::ArtistId::new("artist-xyz".to_string()),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(req, parsed);
+    }
+
+    #[test]
+    fn get_saved_playlists_serde_roundtrip() {
+        let req = Request::GetSavedPlaylists {
+            offset: 0,
+            limit: 50,
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(req, parsed);
+    }
+
+    #[test]
+    fn get_playlist_tracks_serde_roundtrip() {
+        let req = Request::GetPlaylistTracks {
+            playlist_id: sp_core::PlaylistId::new("playlist-abc".to_string()),
         };
         let json = serde_json::to_string(&req).unwrap();
         let parsed: Request = serde_json::from_str(&json).unwrap();

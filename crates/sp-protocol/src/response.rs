@@ -4,6 +4,7 @@ use sp_core::Album;
 use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
+use sp_core::Playlist;
 use sp_core::SearchResults;
 use sp_core::Track;
 
@@ -17,10 +18,21 @@ pub enum Response {
     Devices(Vec<DeviceInfo>),
     SearchResults(SearchResults),
     Queue(Vec<Track>),
-    SavedTracks { tracks: Vec<Track>, total: u32 },
-    SavedAlbums { albums: Vec<Album>, total: u32 },
+    SavedTracks {
+        tracks: Vec<Track>,
+        total: u32,
+    },
+    SavedAlbums {
+        albums: Vec<Album>,
+        total: u32,
+    },
     AlbumTracks(Vec<Track>),
     ArtistAlbums(Vec<Album>),
+    SavedPlaylists {
+        playlists: Vec<Playlist>,
+        total: u32,
+    },
+    PlaylistTracks(Vec<Track>),
     Error(ResponseError),
 }
 
@@ -199,6 +211,30 @@ mod tests {
             artists: vec![],
             images: vec![],
         }]);
+        let json = serde_json::to_string(&resp).unwrap();
+        let parsed: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(resp, parsed);
+    }
+
+    #[test]
+    fn saved_playlists_serde_roundtrip() {
+        let resp = Response::SavedPlaylists {
+            playlists: vec![sp_core::Playlist {
+                id: PlaylistId::new("pl1".to_string()),
+                name: "My Playlist".to_string(),
+                owner: "user".to_string(),
+                tracks: vec![],
+            }],
+            total: 5,
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        let parsed: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(resp, parsed);
+    }
+
+    #[test]
+    fn playlist_tracks_serde_roundtrip() {
+        let resp = Response::PlaylistTracks(vec![sample_track()]);
         let json = serde_json::to_string(&resp).unwrap();
         let parsed: Response = serde_json::from_str(&json).unwrap();
         assert_eq!(resp, parsed);

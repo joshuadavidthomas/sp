@@ -7,6 +7,8 @@ use crate::ArtistId;
 use crate::DeviceId;
 use crate::DeviceInfo;
 use crate::PlayState;
+use crate::Playlist;
+use crate::PlaylistId;
 use crate::RepeatMode;
 use crate::SearchResults;
 use crate::ShuffleState;
@@ -71,7 +73,7 @@ pub trait MusicProvider: Send + Sync {
     fn queue(&self) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send;
 }
 
-/// Accesses a user's saved library — tracks, albums, and artist browsing.
+/// Accesses a user's saved library — tracks, albums, playlists, and artist browsing.
 pub trait LibraryProvider: Send + Sync {
     type Error: std::error::Error + Send + Sync + 'static;
 
@@ -104,6 +106,21 @@ pub trait LibraryProvider: Send + Sync {
         &self,
         artist_id: &ArtistId,
     ) -> impl Future<Output = Result<Vec<Album>, Self::Error>> + Send;
+
+    /// Fetch a page of the user's saved playlists.
+    ///
+    /// Returns `(playlists, total_count)`.
+    fn saved_playlists(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<(Vec<Playlist>, u32), Self::Error>> + Send;
+
+    /// Fetch the tracks in a playlist.
+    fn playlist_tracks(
+        &self,
+        playlist_id: &PlaylistId,
+    ) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send;
 }
 
 // Blanket impls for Arc<P> — allows providers wrapped in Arc to be
@@ -219,5 +236,20 @@ impl<P: LibraryProvider> LibraryProvider for Arc<P> {
         artist_id: &ArtistId,
     ) -> impl Future<Output = Result<Vec<Album>, Self::Error>> + Send {
         (**self).artist_albums(artist_id)
+    }
+
+    fn saved_playlists(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<(Vec<Playlist>, u32), Self::Error>> + Send {
+        (**self).saved_playlists(offset, limit)
+    }
+
+    fn playlist_tracks(
+        &self,
+        playlist_id: &PlaylistId,
+    ) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send {
+        (**self).playlist_tracks(playlist_id)
     }
 }

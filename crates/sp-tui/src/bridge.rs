@@ -6,6 +6,7 @@ use sp_core::AlbumId;
 use sp_core::ArtistId;
 use sp_core::DeviceId;
 use sp_core::PlayState;
+use sp_core::PlaylistId;
 use sp_core::TrackId;
 use sp_core::Volume;
 use sp_protocol::Request;
@@ -169,6 +170,32 @@ impl DaemonBridge {
         Cmd::task(
             move || match bridge.request(Request::GetArtistAlbums { artist_id }) {
                 Ok(Response::ArtistAlbums(albums)) => Msg::GotArtistAlbums(albums),
+                Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+                Err(e) => Msg::CommandFailed(e.to_string()),
+            },
+        )
+    }
+
+    /// Create a command that fetches saved playlists from the user's library.
+    pub fn cmd_get_saved_playlists(&self, offset: u32, limit: u32) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(
+            move || match bridge.request(Request::GetSavedPlaylists { offset, limit }) {
+                Ok(Response::SavedPlaylists { playlists, total }) => {
+                    Msg::GotSavedPlaylists { playlists, total }
+                }
+                Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+                Err(e) => Msg::CommandFailed(e.to_string()),
+            },
+        )
+    }
+
+    /// Create a command that fetches tracks for a playlist.
+    pub fn cmd_get_playlist_tracks(&self, playlist_id: PlaylistId) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(
+            move || match bridge.request(Request::GetPlaylistTracks { playlist_id }) {
+                Ok(Response::PlaylistTracks(tracks)) => Msg::GotPlaylistTracks(tracks),
                 Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
                 Err(e) => Msg::CommandFailed(e.to_string()),
             },

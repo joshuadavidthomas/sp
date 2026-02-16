@@ -31,6 +31,8 @@ use sp_core::MusicProvider;
 use sp_core::PlayState;
 use sp_core::PlaybackProvider;
 use sp_core::PlaybackStatus;
+use sp_core::Playlist;
+use sp_core::PlaylistId;
 use sp_core::RepeatMode;
 use sp_core::SearchResults;
 use sp_core::ShuffleState;
@@ -701,6 +703,59 @@ impl LibraryProvider for SpotifyProvider {
         }
 
         Ok(all_albums)
+    }
+
+    async fn saved_playlists(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Playlist>, u32), Self::Error> {
+        let client = self.rspotify_client().await?;
+        let page = client
+            .current_user_playlists_manual(Some(limit), Some(offset))
+            .await
+            .map_err(Self::web_api_err)?;
+
+        let playlists = page
+            .items
+            .iter()
+            .map(convert::convert_simplified_playlist)
+            .collect();
+
+        Ok((playlists, page.total))
+    }
+
+    async fn playlist_tracks(&self, playlist_id: &PlaylistId) -> Result<Vec<Track>, Self::Error> {
+        let client = self.rspotify_client().await?;
+        let rspotify_id =
+            rspotify::model::PlaylistId::from_id(playlist_id.as_str()).map_err(|e| {
+                SpotifyError::WebApi {
+                    reason: format!("invalid playlist id: {e}"),
+                }
+            })?;
+
+        let mut all_tracks = Vec::new();
+        let mut offset = 0u32;
+        loop {
+            let page = client
+                .playlist_items_manual(rspotify_id.clone(), None, None, Some(100), Some(offset))
+                .await
+                .map_err(Self::web_api_err)?;
+
+            all_tracks.extend(page.items.iter().filter_map(|item| match &item.track {
+                Some(rspotify::model::PlayableItem::Track(t)) => {
+                    Some(convert::convert_full_track(t))
+                }
+                _ => None,
+            }));
+
+            if page.next.is_none() || all_tracks.len() >= page.total as usize {
+                break;
+            }
+            offset += page.limit;
+        }
+
+        Ok(all_tracks)
     }
 }
 

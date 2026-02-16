@@ -34,6 +34,8 @@ use sp_core::ArtistId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
+use sp_core::Playlist;
+use sp_core::PlaylistId;
 use sp_core::RepeatMode;
 use sp_core::SearchResults;
 use sp_core::ShuffleState;
@@ -59,7 +61,7 @@ pub enum ActiveView {
     Devices,
     /// Queue — upcoming tracks.
     Queue,
-    /// Library — saved tracks, saved albums, artist/album drill-down.
+    /// Library — saved tracks, albums, playlists, and drill-down views.
     Library,
 }
 
@@ -70,6 +72,8 @@ pub enum LibraryView {
     SavedTracks,
     /// The user's saved albums.
     SavedAlbums,
+    /// The user's saved playlists.
+    SavedPlaylists,
     /// An album's track listing.
     AlbumTracks {
         album_id: AlbumId,
@@ -79,6 +83,11 @@ pub enum LibraryView {
     ArtistAlbums {
         artist_id: ArtistId,
         artist_name: String,
+    },
+    /// A playlist's track listing.
+    PlaylistTracks {
+        playlist_id: PlaylistId,
+        playlist_name: String,
     },
 }
 
@@ -170,6 +179,14 @@ pub struct TuiApp {
     library_albums_offset: u32,
     /// List selection state for library albums.
     library_albums_list_state: ListState,
+    /// Saved playlists from the library.
+    library_playlists: Vec<Playlist>,
+    /// Total number of saved playlists (for pagination display).
+    library_playlists_total: u32,
+    /// Current offset into the saved playlists list.
+    library_playlists_offset: u32,
+    /// List selection state for library playlists.
+    library_playlists_list_state: ListState,
     /// Tick counter for animation.
     tick: u64,
     /// Simulated spectrum data (32 frequency bands).
@@ -210,6 +227,10 @@ impl TuiApp {
             library_albums_total: 0,
             library_albums_offset: 0,
             library_albums_list_state: ListState::default(),
+            library_playlists: Vec::new(),
+            library_playlists_total: 0,
+            library_playlists_offset: 0,
+            library_playlists_list_state: ListState::default(),
             tick: 0,
             spectrum: vec![0.0; 32],
             search_generation: 0,
@@ -413,6 +434,9 @@ impl TuiApp {
             Event::Key(k) if k.is_char('2') && self.view == ActiveView::Library => {
                 self.update_action(Msg::LibrarySavedAlbums)
             }
+            Event::Key(k) if k.is_char('3') && self.view == ActiveView::Library => {
+                self.update_action(Msg::LibrarySavedPlaylists)
+            }
             Event::Key(k) if k.is_char(' ') => self.update_action(Msg::TogglePlayPause),
             Event::Key(k) if k.is_char('n') => self.update_action(Msg::NextTrack),
             Event::Key(k) if k.is_char('p') => self.update_action(Msg::PrevTrack),
@@ -489,8 +513,10 @@ impl TuiApp {
             Msg::OpenLibrary
             | Msg::LibrarySavedTracks
             | Msg::LibrarySavedAlbums
+            | Msg::LibrarySavedPlaylists
             | Msg::LibraryOpenAlbum { .. }
             | Msg::LibraryOpenArtist { .. }
+            | Msg::LibraryOpenPlaylist { .. }
             | Msg::LibraryBack => self.update_library(msg),
             Msg::GoNowPlaying => {
                 self.view = ActiveView::NowPlaying;
@@ -605,7 +631,9 @@ impl TuiApp {
             Msg::GotSavedTracks { .. }
             | Msg::GotSavedAlbums { .. }
             | Msg::GotAlbumTracks(_)
-            | Msg::GotArtistAlbums(_) => self.update_library_data(msg),
+            | Msg::GotArtistAlbums(_)
+            | Msg::GotSavedPlaylists { .. }
+            | Msg::GotPlaylistTracks(_) => self.update_library_data(msg),
             Msg::Tick => {
                 self.tick += 1;
                 if let Some(ref mut state) = self.playback
@@ -688,6 +716,12 @@ impl TuiApp {
                 self.library_albums_offset = 0;
                 self.bridge.cmd_get_saved_albums(0, LIBRARY_PAGE_SIZE)
             }
+            Msg::LibrarySavedPlaylists => {
+                self.library_breadcrumb.clear();
+                self.library_view = LibraryView::SavedPlaylists;
+                self.library_playlists_offset = 0;
+                self.bridge.cmd_get_saved_playlists(0, LIBRARY_PAGE_SIZE)
+            }
             Msg::LibraryOpenAlbum {
                 album_id,
                 album_name,
@@ -709,6 +743,17 @@ impl TuiApp {
                     artist_name,
                 };
                 self.bridge.cmd_get_artist_albums(artist_id)
+            }
+            Msg::LibraryOpenPlaylist {
+                playlist_id,
+                playlist_name,
+            } => {
+                self.push_library_breadcrumb();
+                self.library_view = LibraryView::PlaylistTracks {
+                    playlist_id: playlist_id.clone(),
+                    playlist_name,
+                };
+                self.bridge.cmd_get_playlist_tracks(playlist_id)
             }
             Msg::LibraryBack => self.pop_library_breadcrumb(),
             _ => Cmd::none(),
@@ -743,7 +788,7 @@ impl TuiApp {
                     self.library_albums_list_state.select(Some(0));
                 }
             }
-            Msg::GotAlbumTracks(tracks) => {
+            Msg::GotAlbumTracks(tracks) | Msg::GotPlaylistTracks(tracks) => {
                 self.library_tracks = tracks;
                 self.library_tracks_total = usize_to_u32(self.library_tracks.len());
                 self.library_tracks_offset = 0;
@@ -763,6 +808,19 @@ impl TuiApp {
                     self.library_albums_list_state.select(Some(0));
                 }
             }
+            Msg::GotSavedPlaylists { playlists, total } => {
+                if self.library_playlists_offset == 0 {
+                    self.library_playlists = playlists;
+                } else {
+                    self.library_playlists.extend(playlists);
+                }
+                self.library_playlists_total = total;
+                if self.library_playlists.is_empty() {
+                    self.library_playlists_list_state.select(None);
+                } else if self.library_playlists_list_state.selected().is_none() {
+                    self.library_playlists_list_state.select(Some(0));
+                }
+            }
             _ => {}
         }
         Cmd::none()
@@ -770,12 +828,13 @@ impl TuiApp {
 
     fn push_library_breadcrumb(&mut self) {
         let selected = match self.library_view {
-            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
-                self.library_tracks_list_state.selected()
-            }
+            LibraryView::SavedTracks
+            | LibraryView::AlbumTracks { .. }
+            | LibraryView::PlaylistTracks { .. } => self.library_tracks_list_state.selected(),
             LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
                 self.library_albums_list_state.selected()
             }
+            LibraryView::SavedPlaylists => self.library_playlists_list_state.selected(),
         };
         self.library_breadcrumb.push(LibraryBreadcrumb {
             view: self.library_view.clone(),
@@ -799,6 +858,12 @@ impl TuiApp {
                         .select(crumb.selected.or(Some(0)));
                     Cmd::none()
                 }
+                LibraryView::SavedPlaylists => {
+                    self.library_view = crumb.view;
+                    self.library_playlists_list_state
+                        .select(crumb.selected.or(Some(0)));
+                    Cmd::none()
+                }
                 LibraryView::AlbumTracks { album_id, .. } => {
                     let id = album_id.clone();
                     self.library_view = crumb.view;
@@ -808,6 +873,11 @@ impl TuiApp {
                     let id = artist_id.clone();
                     self.library_view = crumb.view;
                     self.bridge.cmd_get_artist_albums(id)
+                }
+                LibraryView::PlaylistTracks { playlist_id, .. } => {
+                    let id = playlist_id.clone();
+                    self.library_view = crumb.view;
+                    self.bridge.cmd_get_playlist_tracks(id)
                 }
             }
         } else {
@@ -819,13 +889,19 @@ impl TuiApp {
 
     fn move_library_selection(&mut self, direction: i32) {
         match self.library_view {
-            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
+            LibraryView::SavedTracks
+            | LibraryView::AlbumTracks { .. }
+            | LibraryView::PlaylistTracks { .. } => {
                 let len = self.library_tracks.len();
                 move_list_selection(&mut self.library_tracks_list_state, len, direction);
             }
             LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
                 let len = self.library_albums.len();
                 move_list_selection(&mut self.library_albums_list_state, len, direction);
+            }
+            LibraryView::SavedPlaylists => {
+                let len = self.library_playlists.len();
+                move_list_selection(&mut self.library_playlists_list_state, len, direction);
             }
         }
     }
@@ -854,15 +930,33 @@ impl TuiApp {
                     return self.bridge.cmd_get_saved_albums(loaded, LIBRARY_PAGE_SIZE);
                 }
             }
-            // Album tracks and artist albums are fully loaded in one request.
-            LibraryView::AlbumTracks { .. } | LibraryView::ArtistAlbums { .. } => {}
+            LibraryView::SavedPlaylists => {
+                let loaded = usize_to_u32(self.library_playlists.len());
+                let selected =
+                    usize_to_u32(self.library_playlists_list_state.selected().unwrap_or(0));
+                if loaded < self.library_playlists_total
+                    && selected + 10 >= loaded
+                    && self.library_playlists_offset < loaded
+                {
+                    self.library_playlists_offset = loaded;
+                    return self
+                        .bridge
+                        .cmd_get_saved_playlists(loaded, LIBRARY_PAGE_SIZE);
+                }
+            }
+            // Album tracks, artist albums, and playlist tracks are fully loaded in one request.
+            LibraryView::AlbumTracks { .. }
+            | LibraryView::ArtistAlbums { .. }
+            | LibraryView::PlaylistTracks { .. } => {}
         }
         Cmd::none()
     }
 
     fn activate_library_selection(&mut self) -> Cmd<Msg> {
         match self.library_view {
-            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
+            LibraryView::SavedTracks
+            | LibraryView::AlbumTracks { .. }
+            | LibraryView::PlaylistTracks { .. } => {
                 // Play the selected track.
                 if let Some(idx) = self.library_tracks_list_state.selected()
                     && let Some(track) = self.library_tracks.get(idx)
@@ -878,6 +972,17 @@ impl TuiApp {
                     return self.update_action(Msg::LibraryOpenAlbum {
                         album_id: album.id.clone(),
                         album_name: album.name.clone(),
+                    });
+                }
+            }
+            LibraryView::SavedPlaylists => {
+                // Drill into the selected playlist.
+                if let Some(idx) = self.library_playlists_list_state.selected()
+                    && let Some(playlist) = self.library_playlists.get(idx)
+                {
+                    return self.update_action(Msg::LibraryOpenPlaylist {
+                        playlist_id: playlist.id.clone(),
+                        playlist_name: playlist.name.clone(),
                     });
                 }
             }
@@ -1340,6 +1445,15 @@ impl TuiApp {
                         theme::body()
                     },
                 ),
+                Span::raw("  "),
+                Span::styled(
+                    " 3 Playlists ",
+                    if self.library_view == LibraryView::SavedPlaylists {
+                        theme::active_badge()
+                    } else {
+                        theme::body()
+                    },
+                ),
             ];
             Paragraph::new(Line::from_spans(tab_spans)).render(chunks[0], frame);
         } else {
@@ -1351,11 +1465,16 @@ impl TuiApp {
         }
 
         match self.library_view {
-            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
+            LibraryView::SavedTracks
+            | LibraryView::AlbumTracks { .. }
+            | LibraryView::PlaylistTracks { .. } => {
                 self.render_library_tracks(chunks[2], frame);
             }
             LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
                 self.render_library_albums(chunks[2], frame);
+            }
+            LibraryView::SavedPlaylists => {
+                self.render_library_playlists(chunks[2], frame);
             }
         }
 
@@ -1363,12 +1482,14 @@ impl TuiApp {
 
         let help = match self.library_view {
             LibraryView::SavedTracks => {
-                "j/k navigate  Enter/␣ play  1/2 tabs  h/⌫ back  Esc now playing  q back"
+                "j/k navigate  Enter/␣ play  1/2/3 tabs  h/⌫ back  Esc now playing  q back"
             }
-            LibraryView::SavedAlbums => {
-                "j/k navigate  Enter/␣ open  1/2 tabs  h/⌫ back  Esc now playing  q back"
+            LibraryView::SavedAlbums | LibraryView::SavedPlaylists => {
+                "j/k navigate  Enter/␣ open  1/2/3 tabs  h/⌫ back  Esc now playing  q back"
             }
-            LibraryView::AlbumTracks { .. } => "j/k navigate  Enter/␣ play  h/⌫ back  q back",
+            LibraryView::AlbumTracks { .. } | LibraryView::PlaylistTracks { .. } => {
+                "j/k navigate  Enter/␣ play  h/⌫ back  q back"
+            }
             LibraryView::ArtistAlbums { .. } => "j/k navigate  Enter/␣ open  h/⌫ back  q back",
         };
         render_help_line(help, chunks[4], frame);
@@ -1377,28 +1498,21 @@ impl TuiApp {
 
     fn library_title(&self) -> String {
         match &self.library_view {
-            LibraryView::SavedTracks | LibraryView::SavedAlbums => "Library".to_string(),
+            LibraryView::SavedTracks | LibraryView::SavedAlbums | LibraryView::SavedPlaylists => {
+                "Library".to_string()
+            }
             LibraryView::AlbumTracks { album_name, .. } => album_name.clone(),
             LibraryView::ArtistAlbums { artist_name, .. } => artist_name.clone(),
+            LibraryView::PlaylistTracks { playlist_name, .. } => playlist_name.clone(),
         }
     }
 
     fn library_breadcrumb_text(&self) -> String {
         let mut parts = vec!["Library".to_string()];
         for crumb in &self.library_breadcrumb {
-            match &crumb.view {
-                LibraryView::SavedTracks => parts.push("Tracks".to_string()),
-                LibraryView::SavedAlbums => parts.push("Albums".to_string()),
-                LibraryView::AlbumTracks { album_name, .. } => parts.push(album_name.clone()),
-                LibraryView::ArtistAlbums { artist_name, .. } => parts.push(artist_name.clone()),
-            }
+            parts.push(library_view_label(&crumb.view));
         }
-        match &self.library_view {
-            LibraryView::SavedTracks => parts.push("Tracks".to_string()),
-            LibraryView::SavedAlbums => parts.push("Albums".to_string()),
-            LibraryView::AlbumTracks { album_name, .. } => parts.push(album_name.clone()),
-            LibraryView::ArtistAlbums { artist_name, .. } => parts.push(artist_name.clone()),
-        }
+        parts.push(library_view_label(&self.library_view));
         parts.join(" › ")
     }
 
@@ -1406,7 +1520,7 @@ impl TuiApp {
         if self.library_tracks.is_empty() {
             let msg = match self.library_view {
                 LibraryView::SavedTracks => "No saved tracks",
-                LibraryView::AlbumTracks { .. } => "No tracks",
+                LibraryView::AlbumTracks { .. } | LibraryView::PlaylistTracks { .. } => "No tracks",
                 _ => "No items",
             };
             Paragraph::new(msg)
@@ -1509,6 +1623,50 @@ impl TuiApp {
         }
     }
 
+    fn render_library_playlists(&self, area: Rect, frame: &mut Frame) {
+        if self.library_playlists.is_empty() {
+            Paragraph::new("No saved playlists")
+                .style(theme::muted())
+                .render(area, frame);
+            return;
+        }
+
+        let items: Vec<ListItem> = self
+            .library_playlists
+            .iter()
+            .map(|playlist| {
+                let display = format!("{} — {}", playlist.name, playlist.owner);
+                ListItem::new(format!("  {display}"))
+            })
+            .collect();
+
+        let list = List::new(items)
+            .style(theme::list_normal())
+            .highlight_style(theme::list_selected())
+            .highlight_symbol("▶ ");
+
+        if self.library_playlists.len() < self.library_playlists_total as usize {
+            let split = Flex::vertical()
+                .constraints([Constraint::Min(1), Constraint::Fixed(1)])
+                .split(area);
+
+            let mut state = self.library_playlists_list_state.clone();
+            StatefulWidget::render(&list, split[0], frame, &mut state);
+
+            let info = format!(
+                "Showing {}/{} — scroll down to load more",
+                self.library_playlists.len(),
+                self.library_playlists_total
+            );
+            Paragraph::new(info)
+                .style(theme::muted())
+                .render(split[1], frame);
+        } else {
+            let mut state = self.library_playlists_list_state.clone();
+            StatefulWidget::render(&list, area, frame, &mut state);
+        }
+    }
+
     fn render_mini_status(&self, area: Rect, frame: &mut Frame) {
         if let Some(ref state) = self.playback {
             let (icon, style) = match state.status {
@@ -1541,6 +1699,17 @@ impl TuiApp {
                     .render(err_area, frame);
             }
         }
+    }
+}
+
+fn library_view_label(view: &LibraryView) -> String {
+    match view {
+        LibraryView::SavedTracks => "Tracks".to_string(),
+        LibraryView::SavedAlbums => "Albums".to_string(),
+        LibraryView::SavedPlaylists => "Playlists".to_string(),
+        LibraryView::AlbumTracks { album_name, .. } => album_name.clone(),
+        LibraryView::ArtistAlbums { artist_name, .. } => artist_name.clone(),
+        LibraryView::PlaylistTracks { playlist_name, .. } => playlist_name.clone(),
     }
 }
 
@@ -2289,6 +2458,166 @@ mod tests {
         app.library_albums_offset = 30;
         app.update(Msg::LibrarySavedTracks);
         assert_eq!(app.library_tracks_offset, 0);
+    }
+
+    fn sample_playlist() -> Playlist {
+        Playlist {
+            id: PlaylistId::new("pl1".to_string()),
+            name: "Test Playlist".to_string(),
+            owner: "testuser".to_string(),
+            tracks: vec![],
+        }
+    }
+
+    #[test]
+    fn library_playlists_tab_switching() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+
+        let cmd = app.update(Msg::LibrarySavedPlaylists);
+        assert_eq!(app.library_view, LibraryView::SavedPlaylists);
+        assert!(matches!(cmd, Cmd::Task(..)));
+
+        let cmd = app.update(Msg::LibrarySavedTracks);
+        assert_eq!(app.library_view, LibraryView::SavedTracks);
+        assert!(matches!(cmd, Cmd::Task(..)));
+    }
+
+    #[test]
+    fn got_saved_playlists_populates_list() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedPlaylists;
+        let playlists = vec![sample_playlist(), sample_playlist()];
+        app.update(Msg::GotSavedPlaylists {
+            playlists,
+            total: 10,
+        });
+        assert_eq!(app.library_playlists.len(), 2);
+        assert_eq!(app.library_playlists_total, 10);
+        assert_eq!(app.library_playlists_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn got_saved_playlists_appends_on_pagination() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedPlaylists;
+
+        // First page
+        app.update(Msg::GotSavedPlaylists {
+            playlists: vec![sample_playlist()],
+            total: 2,
+        });
+        assert_eq!(app.library_playlists.len(), 1);
+
+        // Second page (offset > 0)
+        app.library_playlists_offset = 1;
+        app.update(Msg::GotSavedPlaylists {
+            playlists: vec![sample_playlist()],
+            total: 2,
+        });
+        assert_eq!(app.library_playlists.len(), 2);
+    }
+
+    #[test]
+    fn got_saved_playlists_empty_selects_none() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedPlaylists;
+        app.update(Msg::GotSavedPlaylists {
+            playlists: vec![],
+            total: 0,
+        });
+        assert!(app.library_playlists.is_empty());
+        assert_eq!(app.library_playlists_list_state.selected(), None);
+    }
+
+    #[test]
+    fn got_playlist_tracks_populates_list() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        let tracks = vec![sample_track(), sample_track(), sample_track()];
+        app.update(Msg::GotPlaylistTracks(tracks));
+        assert_eq!(app.library_tracks.len(), 3);
+        assert_eq!(app.library_tracks_total, 3);
+        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn playlist_breadcrumb_navigation() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedPlaylists;
+        app.library_playlists = vec![sample_playlist()];
+        app.library_playlists_list_state.select(Some(0));
+
+        // Drill into a playlist
+        app.update(Msg::LibraryOpenPlaylist {
+            playlist_id: PlaylistId::new("pl1".to_string()),
+            playlist_name: "Test Playlist".to_string(),
+        });
+        assert!(matches!(
+            app.library_view,
+            LibraryView::PlaylistTracks { .. }
+        ));
+        assert_eq!(app.library_breadcrumb.len(), 1);
+
+        // Go back
+        app.update(Msg::LibraryBack);
+        assert_eq!(app.library_view, LibraryView::SavedPlaylists);
+        assert!(app.library_breadcrumb.is_empty());
+    }
+
+    #[test]
+    fn playlist_selection_navigates() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedPlaylists;
+        app.library_playlists = vec![sample_playlist(), sample_playlist(), sample_playlist()];
+        app.library_playlists_list_state.select(Some(0));
+
+        app.update(Msg::SelectNext);
+        assert_eq!(app.library_playlists_list_state.selected(), Some(1));
+
+        app.update(Msg::SelectNext);
+        assert_eq!(app.library_playlists_list_state.selected(), Some(2));
+
+        // Wraps around
+        app.update(Msg::SelectNext);
+        assert_eq!(app.library_playlists_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn playlist_tab_switch_resets_offset() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_playlists_offset = 50;
+
+        app.update(Msg::LibrarySavedPlaylists);
+        assert_eq!(app.library_playlists_offset, 0);
+    }
+
+    #[test]
+    fn maybe_load_more_playlists() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedPlaylists;
+
+        // Simulate having loaded first page (50 playlists, 200 total)
+        app.library_playlists = (0..50).map(|_| sample_playlist()).collect();
+        app.library_playlists_total = 200;
+        app.library_playlists_offset = 0;
+        app.library_playlists_list_state.select(Some(45));
+
+        // First call should trigger load and update offset
+        let cmd = app.maybe_load_more_library();
+        assert!(matches!(cmd, Cmd::Task(..)));
+        assert_eq!(app.library_playlists_offset, 50);
+
+        // Second call should NOT trigger (offset already at loaded)
+        let cmd = app.maybe_load_more_library();
+        assert!(matches!(cmd, Cmd::None));
     }
 
     #[test]

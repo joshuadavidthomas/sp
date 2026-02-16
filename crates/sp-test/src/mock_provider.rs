@@ -11,6 +11,8 @@ use sp_core::MusicProvider;
 use sp_core::PlayState;
 use sp_core::PlaybackProvider;
 use sp_core::PlaybackStatus;
+use sp_core::Playlist;
+use sp_core::PlaylistId;
 use sp_core::RepeatMode;
 use sp_core::SearchResults;
 use sp_core::ShuffleState;
@@ -23,7 +25,7 @@ use sp_core::Volume;
 #[error("{0}")]
 pub struct MockError(String);
 
-/// A test double for `PlaybackProvider + MusicProvider`.
+/// A test double for `PlaybackProvider + MusicProvider + LibraryProvider`.
 ///
 /// All state is stored in `Mutex` fields for interior mutability.
 /// Use [`set_fail`](Self::set_fail) to make the next provider call
@@ -33,6 +35,7 @@ pub struct MockProvider {
     pub devices: Mutex<Vec<DeviceInfo>>,
     pub tracks: Mutex<Vec<Track>>,
     pub albums: Mutex<Vec<Album>>,
+    pub playlists: Mutex<Vec<Playlist>>,
     fail_next: Mutex<Option<String>>,
 }
 
@@ -51,6 +54,7 @@ impl MockProvider {
             devices: Mutex::new(vec![]),
             tracks: Mutex::new(vec![]),
             albums: Mutex::new(vec![]),
+            playlists: Mutex::new(vec![]),
             fail_next: Mutex::new(None),
         }
     }
@@ -206,5 +210,23 @@ impl LibraryProvider for MockProvider {
     async fn artist_albums(&self, _artist_id: &ArtistId) -> Result<Vec<Album>, Self::Error> {
         self.check_fail()?;
         Ok(self.albums.lock().unwrap().clone())
+    }
+
+    async fn saved_playlists(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Playlist>, u32), Self::Error> {
+        self.check_fail()?;
+        let playlists = self.playlists.lock().unwrap();
+        let total = u32::try_from(playlists.len()).unwrap_or(u32::MAX);
+        let start = (offset as usize).min(playlists.len());
+        let end = (start + limit as usize).min(playlists.len());
+        Ok((playlists[start..end].to_vec(), total))
+    }
+
+    async fn playlist_tracks(&self, _playlist_id: &PlaylistId) -> Result<Vec<Track>, Self::Error> {
+        self.check_fail()?;
+        Ok(self.tracks.lock().unwrap().clone())
     }
 }

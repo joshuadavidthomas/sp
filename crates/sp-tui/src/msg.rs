@@ -3,6 +3,8 @@ use sp_core::AlbumId;
 use sp_core::ArtistId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
+use sp_core::Playlist;
+use sp_core::PlaylistId;
 use sp_core::SearchResults;
 use sp_core::Track;
 
@@ -86,6 +88,13 @@ pub enum Msg {
     },
     /// Navigate back in the library breadcrumb.
     LibraryBack,
+    /// Switch library sub-view to saved playlists.
+    LibrarySavedPlaylists,
+    /// Drill into a playlist's track listing.
+    LibraryOpenPlaylist {
+        playlist_id: PlaylistId,
+        playlist_name: String,
+    },
     /// Received saved tracks from daemon.
     GotSavedTracks { tracks: Vec<Track>, total: u32 },
     /// Received saved albums from daemon.
@@ -94,6 +103,13 @@ pub enum Msg {
     GotAlbumTracks(Vec<Track>),
     /// Received an artist's albums from daemon.
     GotArtistAlbums(Vec<Album>),
+    /// Received saved playlists from daemon.
+    GotSavedPlaylists {
+        playlists: Vec<Playlist>,
+        total: u32,
+    },
+    /// Received a playlist's tracks from daemon.
+    GotPlaylistTracks(Vec<Track>),
 
     // Raw terminal event — dispatched by update() based on context.
     /// A terminal event not yet interpreted as an app action.

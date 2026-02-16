@@ -7,6 +7,7 @@ use sp_protocol::ResponseError;
 
 /// Dispatch a [`Request`] to the appropriate provider method and return
 /// the corresponding [`Response`].
+#[allow(clippy::too_many_lines)]
 pub(crate) async fn handle_request<P>(request: &Request, provider: &P) -> Response
 where
     P: PlaybackProvider + MusicProvider + LibraryProvider,
@@ -123,6 +124,20 @@ where
             Ok(albums) => Response::ArtistAlbums(albums),
             Err(e) => internal_error(e),
         },
+
+        Request::GetSavedPlaylists { offset, limit } => {
+            match provider.saved_playlists(*offset, *limit).await {
+                Ok((playlists, total)) => Response::SavedPlaylists { playlists, total },
+                Err(e) => internal_error(e),
+            }
+        }
+
+        Request::GetPlaylistTracks { playlist_id } => {
+            match provider.playlist_tracks(playlist_id).await {
+                Ok(tracks) => Response::PlaylistTracks(tracks),
+                Err(e) => internal_error(e),
+            }
+        }
     }
 }
 
@@ -454,6 +469,39 @@ mod tests {
                 reason: "api timeout".to_string(),
             })
         );
+    }
+
+    #[tokio::test]
+    async fn get_saved_playlists_returns_playlists() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::GetSavedPlaylists {
+                offset: 0,
+                limit: 50,
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(
+            resp,
+            Response::SavedPlaylists {
+                playlists: vec![],
+                total: 0,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn get_playlist_tracks_returns_tracks() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::GetPlaylistTracks {
+                playlist_id: sp_core::PlaylistId::new("pl1".to_string()),
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(resp, Response::PlaylistTracks(vec![]));
     }
 
     #[tokio::test]

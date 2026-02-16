@@ -432,9 +432,9 @@ Browse, search, and navigate the Spotify library from the TUI.
 
 ### 4.4 Playlist view
 
-- [ ] List playlists
-- [ ] View tracks within a playlist
-- [ ] Play playlist or individual track
+- [x] List playlists
+- [x] View tracks within a playlist
+- [x] Play playlist or individual track
 
 ### 4.5 Navigation
 
