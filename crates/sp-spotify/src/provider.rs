@@ -165,11 +165,15 @@ impl SpotifyProvider {
         };
 
         let volume_getter = mixer_instance.get_soft_volume();
+        let sink_volume_getter = mixer_instance.get_soft_volume();
         let ring = Arc::clone(&self.ring);
         let player = Player::new(player_config, session.clone(), volume_getter, move || {
             let inner = sink_builder(None, AudioFormat::default());
-            Box::new(AnalysisSink::new(inner, Arc::clone(&ring)))
-                as Box<dyn librespot::playback::audio_backend::Sink>
+            Box::new(AnalysisSink::new(
+                inner,
+                Arc::clone(&ring),
+                Some(sink_volume_getter),
+            )) as Box<dyn librespot::playback::audio_backend::Sink>
         });
 
         let connect_config = ConnectConfig {
