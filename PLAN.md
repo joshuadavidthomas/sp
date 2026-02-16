@@ -610,17 +610,17 @@ impl Sink for AnalysisSink {
 
 ### 4.25.5 sp-daemon: Spectrum broadcast
 
-- [ ] Spawn a dedicated spectrum analysis task (~30Hz poll rate)
-- [ ] Task reads latest window from ring buffer, runs `SpectrumAnalyzer::analyze()`
-- [ ] Broadcasts `Event::SpectrumUpdate` to all connected clients
-- [ ] Task shuts down cleanly on daemon shutdown
-- [ ] Skip broadcast when ring buffer is empty (no audio playing)
+- [x] Spawn a dedicated spectrum analysis task (~60Hz poll rate)
+- [x] Task reads latest window from ring buffer, runs `SpectrumAnalyzer::analyze()`
+- [x] Broadcasts `Event::SpectrumUpdate` to all connected clients
+- [x] Task shuts down cleanly on daemon shutdown
+- [x] Skip broadcast when ring buffer is empty (no audio playing)
 
 #### 4.25.5 Tests
 
-- [ ] Spectrum task produces events when ring buffer has data
-- [ ] Spectrum task is silent when ring buffer is empty
-- [ ] Task shuts down on cancellation signal
+- [x] Spectrum task produces events when ring buffer has data
+- [x] Spectrum task is silent when ring buffer is empty
+- [x] Task shuts down on cancellation signal
 
 ### 4.25.6 sp-tui: Real spectrum consumption
 
