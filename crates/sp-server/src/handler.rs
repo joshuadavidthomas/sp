@@ -1,3 +1,4 @@
+use sp_core::LibraryProvider;
 use sp_core::MusicProvider;
 use sp_core::PlaybackProvider;
 use sp_protocol::Request;
@@ -8,7 +9,7 @@ use sp_protocol::ResponseError;
 /// the corresponding [`Response`].
 pub(crate) async fn handle_request<P>(request: &Request, provider: &P) -> Response
 where
-    P: PlaybackProvider + MusicProvider,
+    P: PlaybackProvider + MusicProvider + LibraryProvider,
 {
     match request {
         Request::Ping => Response::Pong,
@@ -97,6 +98,30 @@ where
         Request::PlayTrack { track_id } => match provider.play_track(track_id).await {
             Ok(()) => Response::Ok,
             Err(e) => playback_failed(e),
+        },
+
+        Request::GetSavedTracks { offset, limit } => {
+            match provider.saved_tracks(*offset, *limit).await {
+                Ok((tracks, total)) => Response::SavedTracks { tracks, total },
+                Err(e) => internal_error(e),
+            }
+        }
+
+        Request::GetSavedAlbums { offset, limit } => {
+            match provider.saved_albums(*offset, *limit).await {
+                Ok((albums, total)) => Response::SavedAlbums { albums, total },
+                Err(e) => internal_error(e),
+            }
+        }
+
+        Request::GetAlbumTracks { album_id } => match provider.album_tracks(album_id).await {
+            Ok(tracks) => Response::AlbumTracks(tracks),
+            Err(e) => internal_error(e),
+        },
+
+        Request::GetArtistAlbums { artist_id } => match provider.artist_albums(artist_id).await {
+            Ok(albums) => Response::ArtistAlbums(albums),
+            Err(e) => internal_error(e),
         },
     }
 }
@@ -340,6 +365,93 @@ mod tests {
             resp,
             Response::Error(ResponseError::PlaybackFailed {
                 reason: "device offline".to_string(),
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn get_saved_tracks_returns_tracks() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::GetSavedTracks {
+                offset: 0,
+                limit: 50,
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(
+            resp,
+            Response::SavedTracks {
+                tracks: vec![],
+                total: 0,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn get_saved_albums_returns_albums() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::GetSavedAlbums {
+                offset: 0,
+                limit: 50,
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(
+            resp,
+            Response::SavedAlbums {
+                albums: vec![],
+                total: 0,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn get_album_tracks_returns_tracks() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::GetAlbumTracks {
+                album_id: sp_core::AlbumId::new("album1".to_string()),
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(resp, Response::AlbumTracks(vec![]));
+    }
+
+    #[tokio::test]
+    async fn get_artist_albums_returns_albums() {
+        let provider = MockProvider::new();
+        let resp = handle_request(
+            &Request::GetArtistAlbums {
+                artist_id: sp_core::ArtistId::new("artist1".to_string()),
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(resp, Response::ArtistAlbums(vec![]));
+    }
+
+    #[tokio::test]
+    async fn get_saved_tracks_error_returns_internal() {
+        let provider = MockProvider::new();
+        provider.set_fail("api timeout");
+
+        let resp = handle_request(
+            &Request::GetSavedTracks {
+                offset: 0,
+                limit: 50,
+            },
+            &provider,
+        )
+        .await;
+        assert_eq!(
+            resp,
+            Response::Error(ResponseError::Internal {
+                reason: "api timeout".to_string(),
             })
         );
     }

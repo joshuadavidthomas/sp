@@ -28,6 +28,9 @@ use ftui::widgets::progress::ProgressBar;
 use ftui_extras::canvas::Canvas;
 use ftui_extras::canvas::Mode;
 use ftui_extras::canvas::Painter;
+use sp_core::Album;
+use sp_core::AlbumId;
+use sp_core::ArtistId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
@@ -56,6 +59,35 @@ pub enum ActiveView {
     Devices,
     /// Queue — upcoming tracks.
     Queue,
+    /// Library — saved tracks, saved albums, artist/album drill-down.
+    Library,
+}
+
+/// Which sub-view the library is showing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LibraryView {
+    /// The user's saved tracks.
+    SavedTracks,
+    /// The user's saved albums.
+    SavedAlbums,
+    /// An album's track listing.
+    AlbumTracks {
+        album_id: AlbumId,
+        album_name: String,
+    },
+    /// An artist's discography.
+    ArtistAlbums {
+        artist_id: ArtistId,
+        artist_name: String,
+    },
+}
+
+/// An entry in the library breadcrumb trail for back-navigation.
+#[derive(Debug, Clone)]
+struct LibraryBreadcrumb {
+    view: LibraryView,
+    /// For list views, preserve which item was selected.
+    selected: Option<usize>,
 }
 
 /// An entry in the flattened search result list.
@@ -87,6 +119,8 @@ impl SearchEntry {
 const VOLUME_STEP: u8 = 5;
 /// Delay before auto-search fires after the last keystroke.
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
+/// Number of items to fetch per library page.
+const LIBRARY_PAGE_SIZE: u32 = 50;
 
 /// Application state for the TUI.
 pub struct TuiApp {
@@ -116,6 +150,26 @@ pub struct TuiApp {
     queue_tracks: Vec<Track>,
     /// List selection state for queue view.
     queue_list_state: ListState,
+    /// Current library sub-view.
+    library_view: LibraryView,
+    /// Navigation history for library drill-down.
+    library_breadcrumb: Vec<LibraryBreadcrumb>,
+    /// Saved tracks from the library.
+    library_tracks: Vec<Track>,
+    /// Total number of saved tracks (for pagination display).
+    library_tracks_total: u32,
+    /// Current offset into the saved tracks list.
+    library_tracks_offset: u32,
+    /// List selection state for library tracks.
+    library_tracks_list_state: ListState,
+    /// Saved albums from the library.
+    library_albums: Vec<Album>,
+    /// Total number of saved albums (for pagination display).
+    library_albums_total: u32,
+    /// Current offset into the saved albums list.
+    library_albums_offset: u32,
+    /// List selection state for library albums.
+    library_albums_list_state: ListState,
     /// Tick counter for animation.
     tick: u64,
     /// Simulated spectrum data (32 frequency bands).
@@ -146,6 +200,16 @@ impl TuiApp {
             device_list_state: ListState::default(),
             queue_tracks: Vec::new(),
             queue_list_state: ListState::default(),
+            library_view: LibraryView::SavedTracks,
+            library_breadcrumb: Vec::new(),
+            library_tracks: Vec::new(),
+            library_tracks_total: 0,
+            library_tracks_offset: 0,
+            library_tracks_list_state: ListState::default(),
+            library_albums: Vec::new(),
+            library_albums_total: 0,
+            library_albums_offset: 0,
+            library_albums_list_state: ListState::default(),
             tick: 0,
             spectrum: vec![0.0; 32],
             search_generation: 0,
@@ -301,6 +365,7 @@ impl Model for TuiApp {
             ActiveView::Search => self.view_search(area, frame),
             ActiveView::Devices => self.view_devices(area, frame),
             ActiveView::Queue => self.view_queue(area, frame),
+            ActiveView::Library => self.view_library(area, frame),
         }
     }
 
@@ -322,15 +387,31 @@ impl TuiApp {
             Event::Key(k) if k.is_char('/') => self.update_action(Msg::OpenSearch),
             Event::Key(k) if k.is_char('d') => self.update_action(Msg::OpenDevices),
             Event::Key(k) if k.is_char('u') => self.update_action(Msg::OpenQueue),
+            Event::Key(k) if k.is_char('l') => self.update_action(Msg::OpenLibrary),
             Event::Key(k) if k.is_char('q') => self.update_action(Msg::Quit),
             Event::Key(k)
                 if k.is_char(' ')
                     && matches!(
                         self.view,
-                        ActiveView::Search | ActiveView::Devices | ActiveView::Queue
+                        ActiveView::Search
+                            | ActiveView::Devices
+                            | ActiveView::Queue
+                            | ActiveView::Library
                     ) =>
             {
                 self.update_action(Msg::Select)
+            }
+            Event::Key(k) if k.code == KeyCode::Backspace && self.view == ActiveView::Library => {
+                self.update_action(Msg::LibraryBack)
+            }
+            Event::Key(k) if k.is_char('h') && self.view == ActiveView::Library => {
+                self.update_action(Msg::LibraryBack)
+            }
+            Event::Key(k) if k.is_char('1') && self.view == ActiveView::Library => {
+                self.update_action(Msg::LibrarySavedTracks)
+            }
+            Event::Key(k) if k.is_char('2') && self.view == ActiveView::Library => {
+                self.update_action(Msg::LibrarySavedAlbums)
             }
             Event::Key(k) if k.is_char(' ') => self.update_action(Msg::TogglePlayPause),
             Event::Key(k) if k.is_char('n') => self.update_action(Msg::NextTrack),
@@ -380,7 +461,10 @@ impl TuiApp {
             Msg::Quit
                 if matches!(
                     self.view,
-                    ActiveView::Search | ActiveView::Devices | ActiveView::Queue
+                    ActiveView::Search
+                        | ActiveView::Devices
+                        | ActiveView::Queue
+                        | ActiveView::Library
                 ) =>
             {
                 self.view = ActiveView::NowPlaying;
@@ -402,6 +486,13 @@ impl TuiApp {
                 self.view = ActiveView::Queue;
                 self.bridge.cmd_get_queue()
             }
+            Msg::OpenLibrary
+            | Msg::LibrarySavedTracks
+            | Msg::LibrarySavedAlbums
+            | Msg::LibraryOpenAlbum { .. }
+            | Msg::LibraryOpenArtist { .. }
+            | Msg::LibraryBack
+            | Msg::LibraryLoadMore => self.update_library(msg),
             Msg::GoNowPlaying => {
                 self.view = ActiveView::NowPlaying;
                 self.search_focused = false;
@@ -438,6 +529,16 @@ impl TuiApp {
                 Cmd::none()
             }
             Msg::Select if self.view == ActiveView::Queue => self.play_selected_queue_track(),
+
+            Msg::SelectNext if self.view == ActiveView::Library => {
+                self.move_library_selection(1);
+                self.maybe_load_more_library()
+            }
+            Msg::SelectPrev if self.view == ActiveView::Library => {
+                self.move_library_selection(-1);
+                Cmd::none()
+            }
+            Msg::Select if self.view == ActiveView::Library => self.activate_library_selection(),
 
             Msg::TogglePlayPause => self.update_playback_toggle(),
             Msg::NextTrack => self.bridge.cmd_fire_and_forget(Request::Next),
@@ -502,6 +603,10 @@ impl TuiApp {
                 }
                 Cmd::none()
             }
+            Msg::GotSavedTracks { .. }
+            | Msg::GotSavedAlbums { .. }
+            | Msg::GotAlbumTracks(_)
+            | Msg::GotArtistAlbums(_) => self.update_library_data(msg),
             Msg::Tick => {
                 self.tick += 1;
                 if let Some(ref mut state) = self.playback
@@ -559,6 +664,235 @@ impl TuiApp {
             && let Some(track) = self.queue_tracks.get(idx)
         {
             return self.bridge.cmd_play_track(track.id.clone());
+        }
+        Cmd::none()
+    }
+
+    fn update_library(&mut self, msg: Msg) -> Cmd<Msg> {
+        match msg {
+            Msg::OpenLibrary => {
+                self.view = ActiveView::Library;
+                self.library_breadcrumb.clear();
+                self.library_view = LibraryView::SavedTracks;
+                self.bridge.cmd_get_saved_tracks(0, LIBRARY_PAGE_SIZE)
+            }
+            Msg::LibrarySavedTracks => {
+                self.library_breadcrumb.clear();
+                self.library_view = LibraryView::SavedTracks;
+                self.bridge.cmd_get_saved_tracks(0, LIBRARY_PAGE_SIZE)
+            }
+            Msg::LibrarySavedAlbums => {
+                self.library_breadcrumb.clear();
+                self.library_view = LibraryView::SavedAlbums;
+                self.bridge.cmd_get_saved_albums(0, LIBRARY_PAGE_SIZE)
+            }
+            Msg::LibraryOpenAlbum {
+                album_id,
+                album_name,
+            } => {
+                self.push_library_breadcrumb();
+                self.library_view = LibraryView::AlbumTracks {
+                    album_id: album_id.clone(),
+                    album_name,
+                };
+                self.bridge.cmd_get_album_tracks(album_id)
+            }
+            Msg::LibraryOpenArtist {
+                artist_id,
+                artist_name,
+            } => {
+                self.push_library_breadcrumb();
+                self.library_view = LibraryView::ArtistAlbums {
+                    artist_id: artist_id.clone(),
+                    artist_name,
+                };
+                self.bridge.cmd_get_artist_albums(artist_id)
+            }
+            Msg::LibraryBack => self.pop_library_breadcrumb(),
+            Msg::LibraryLoadMore => self.library_load_more(),
+            _ => Cmd::none(),
+        }
+    }
+
+    fn update_library_data(&mut self, msg: Msg) -> Cmd<Msg> {
+        match msg {
+            Msg::GotSavedTracks { tracks, total } => {
+                if self.library_tracks_offset == 0 {
+                    self.library_tracks = tracks;
+                } else {
+                    self.library_tracks.extend(tracks);
+                }
+                self.library_tracks_total = total;
+                if self.library_tracks.is_empty() {
+                    self.library_tracks_list_state.select(None);
+                } else if self.library_tracks_list_state.selected().is_none() {
+                    self.library_tracks_list_state.select(Some(0));
+                }
+            }
+            Msg::GotSavedAlbums { albums, total } => {
+                if self.library_albums_offset == 0 {
+                    self.library_albums = albums;
+                } else {
+                    self.library_albums.extend(albums);
+                }
+                self.library_albums_total = total;
+                if self.library_albums.is_empty() {
+                    self.library_albums_list_state.select(None);
+                } else if self.library_albums_list_state.selected().is_none() {
+                    self.library_albums_list_state.select(Some(0));
+                }
+            }
+            Msg::GotAlbumTracks(tracks) => {
+                self.library_tracks = tracks;
+                self.library_tracks_total = usize_to_u32(self.library_tracks.len());
+                self.library_tracks_offset = 0;
+                if self.library_tracks.is_empty() {
+                    self.library_tracks_list_state.select(None);
+                } else {
+                    self.library_tracks_list_state.select(Some(0));
+                }
+            }
+            Msg::GotArtistAlbums(albums) => {
+                self.library_albums = albums;
+                self.library_albums_total = usize_to_u32(self.library_albums.len());
+                self.library_albums_offset = 0;
+                if self.library_albums.is_empty() {
+                    self.library_albums_list_state.select(None);
+                } else {
+                    self.library_albums_list_state.select(Some(0));
+                }
+            }
+            _ => {}
+        }
+        Cmd::none()
+    }
+
+    fn push_library_breadcrumb(&mut self) {
+        let selected = match self.library_view {
+            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
+                self.library_tracks_list_state.selected()
+            }
+            LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
+                self.library_albums_list_state.selected()
+            }
+        };
+        self.library_breadcrumb.push(LibraryBreadcrumb {
+            view: self.library_view.clone(),
+            selected,
+        });
+    }
+
+    fn pop_library_breadcrumb(&mut self) -> Cmd<Msg> {
+        if let Some(crumb) = self.library_breadcrumb.pop() {
+            match &crumb.view {
+                LibraryView::SavedTracks => {
+                    self.library_view = crumb.view;
+                    self.library_tracks_list_state
+                        .select(crumb.selected.or(Some(0)));
+                    // Data is still loaded from the previous fetch.
+                    Cmd::none()
+                }
+                LibraryView::SavedAlbums => {
+                    self.library_view = crumb.view;
+                    self.library_albums_list_state
+                        .select(crumb.selected.or(Some(0)));
+                    Cmd::none()
+                }
+                LibraryView::AlbumTracks { album_id, .. } => {
+                    let id = album_id.clone();
+                    self.library_view = crumb.view;
+                    self.bridge.cmd_get_album_tracks(id)
+                }
+                LibraryView::ArtistAlbums { artist_id, .. } => {
+                    let id = artist_id.clone();
+                    self.library_view = crumb.view;
+                    self.bridge.cmd_get_artist_albums(id)
+                }
+            }
+        } else {
+            // At the top level — go back to now playing.
+            self.view = ActiveView::NowPlaying;
+            Cmd::none()
+        }
+    }
+
+    fn move_library_selection(&mut self, direction: i32) {
+        match self.library_view {
+            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
+                let len = self.library_tracks.len();
+                move_list_selection(&mut self.library_tracks_list_state, len, direction);
+            }
+            LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
+                let len = self.library_albums.len();
+                move_list_selection(&mut self.library_albums_list_state, len, direction);
+            }
+        }
+    }
+
+    fn maybe_load_more_library(&self) -> Cmd<Msg> {
+        match self.library_view {
+            LibraryView::SavedTracks => {
+                let loaded = usize_to_u32(self.library_tracks.len());
+                let selected = usize_to_u32(self.library_tracks_list_state.selected().unwrap_or(0));
+                if loaded < self.library_tracks_total && selected + 10 >= loaded {
+                    return self.bridge.cmd_get_saved_tracks(loaded, LIBRARY_PAGE_SIZE);
+                }
+            }
+            LibraryView::SavedAlbums => {
+                let loaded = usize_to_u32(self.library_albums.len());
+                let selected = usize_to_u32(self.library_albums_list_state.selected().unwrap_or(0));
+                if loaded < self.library_albums_total && selected + 10 >= loaded {
+                    return self.bridge.cmd_get_saved_albums(loaded, LIBRARY_PAGE_SIZE);
+                }
+            }
+            // Album tracks and artist albums are fully loaded in one request.
+            LibraryView::AlbumTracks { .. } | LibraryView::ArtistAlbums { .. } => {}
+        }
+        Cmd::none()
+    }
+
+    fn library_load_more(&mut self) -> Cmd<Msg> {
+        match self.library_view {
+            LibraryView::SavedTracks => {
+                let loaded = usize_to_u32(self.library_tracks.len());
+                if loaded < self.library_tracks_total {
+                    self.library_tracks_offset = loaded;
+                    return self.bridge.cmd_get_saved_tracks(loaded, LIBRARY_PAGE_SIZE);
+                }
+            }
+            LibraryView::SavedAlbums => {
+                let loaded = usize_to_u32(self.library_albums.len());
+                if loaded < self.library_albums_total {
+                    self.library_albums_offset = loaded;
+                    return self.bridge.cmd_get_saved_albums(loaded, LIBRARY_PAGE_SIZE);
+                }
+            }
+            LibraryView::AlbumTracks { .. } | LibraryView::ArtistAlbums { .. } => {}
+        }
+        Cmd::none()
+    }
+
+    fn activate_library_selection(&mut self) -> Cmd<Msg> {
+        match self.library_view {
+            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
+                // Play the selected track.
+                if let Some(idx) = self.library_tracks_list_state.selected()
+                    && let Some(track) = self.library_tracks.get(idx)
+                {
+                    return self.bridge.cmd_play_track(track.id.clone());
+                }
+            }
+            LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
+                // Drill into the selected album.
+                if let Some(idx) = self.library_albums_list_state.selected()
+                    && let Some(album) = self.library_albums.get(idx)
+                {
+                    return self.update_action(Msg::LibraryOpenAlbum {
+                        album_id: album.id.clone(),
+                        album_name: album.name.clone(),
+                    });
+                }
+            }
         }
         Cmd::none()
     }
@@ -723,7 +1057,7 @@ impl TuiApp {
                 }
 
                 render_help_line(
-                    "/ search  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  s shfl  r rpt  q quit",
+                    "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  q quit",
                     chunks[6],
                     frame,
                 );
@@ -973,6 +1307,220 @@ impl TuiApp {
         self.render_error(inner, frame);
     }
 
+    fn view_library(&self, area: Rect, frame: &mut Frame) {
+        let title = self.library_title();
+        let title_display = format!(" {title} ");
+        let outer = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(title_display.as_str())
+            .style(theme::border());
+        let inner = outer.inner(area);
+        outer.render(area, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
+        let chunks = Flex::vertical()
+            .constraints([
+                Constraint::Fixed(1), // tab bar
+                Constraint::Fixed(1), // spacer
+                Constraint::Min(1),   // list
+                Constraint::Fixed(1), // status bar
+                Constraint::Fixed(1), // help
+            ])
+            .split(inner);
+
+        // Tab bar (only at root level)
+        if self.library_breadcrumb.is_empty() {
+            let tab_spans = vec![
+                Span::styled(
+                    " 1 Tracks ",
+                    if self.library_view == LibraryView::SavedTracks {
+                        theme::active_badge()
+                    } else {
+                        theme::body()
+                    },
+                ),
+                Span::raw("  "),
+                Span::styled(
+                    " 2 Albums ",
+                    if self.library_view == LibraryView::SavedAlbums {
+                        theme::active_badge()
+                    } else {
+                        theme::body()
+                    },
+                ),
+            ];
+            Paragraph::new(Line::from_spans(tab_spans)).render(chunks[0], frame);
+        } else {
+            // Show breadcrumb trail
+            let crumb_text = self.library_breadcrumb_text();
+            Paragraph::new(crumb_text)
+                .style(theme::muted())
+                .render(chunks[0], frame);
+        }
+
+        match self.library_view {
+            LibraryView::SavedTracks | LibraryView::AlbumTracks { .. } => {
+                self.render_library_tracks(chunks[2], frame);
+            }
+            LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
+                self.render_library_albums(chunks[2], frame);
+            }
+        }
+
+        self.render_mini_status(chunks[3], frame);
+
+        let help = match self.library_view {
+            LibraryView::SavedTracks => {
+                "j/k navigate  Enter/␣ play  1/2 tabs  h/⌫ back  Esc now playing  q back"
+            }
+            LibraryView::SavedAlbums => {
+                "j/k navigate  Enter/␣ open  1/2 tabs  h/⌫ back  Esc now playing  q back"
+            }
+            LibraryView::AlbumTracks { .. } => "j/k navigate  Enter/␣ play  h/⌫ back  q back",
+            LibraryView::ArtistAlbums { .. } => "j/k navigate  Enter/␣ open  h/⌫ back  q back",
+        };
+        render_help_line(help, chunks[4], frame);
+        self.render_error(inner, frame);
+    }
+
+    fn library_title(&self) -> String {
+        match &self.library_view {
+            LibraryView::SavedTracks | LibraryView::SavedAlbums => "Library".to_string(),
+            LibraryView::AlbumTracks { album_name, .. } => album_name.clone(),
+            LibraryView::ArtistAlbums { artist_name, .. } => artist_name.clone(),
+        }
+    }
+
+    fn library_breadcrumb_text(&self) -> String {
+        let mut parts = vec!["Library".to_string()];
+        for crumb in &self.library_breadcrumb {
+            match &crumb.view {
+                LibraryView::SavedTracks => parts.push("Tracks".to_string()),
+                LibraryView::SavedAlbums => parts.push("Albums".to_string()),
+                LibraryView::AlbumTracks { album_name, .. } => parts.push(album_name.clone()),
+                LibraryView::ArtistAlbums { artist_name, .. } => parts.push(artist_name.clone()),
+            }
+        }
+        match &self.library_view {
+            LibraryView::SavedTracks => parts.push("Tracks".to_string()),
+            LibraryView::SavedAlbums => parts.push("Albums".to_string()),
+            LibraryView::AlbumTracks { album_name, .. } => parts.push(album_name.clone()),
+            LibraryView::ArtistAlbums { artist_name, .. } => parts.push(artist_name.clone()),
+        }
+        parts.join(" › ")
+    }
+
+    fn render_library_tracks(&self, area: Rect, frame: &mut Frame) {
+        if self.library_tracks.is_empty() {
+            let msg = match self.library_view {
+                LibraryView::SavedTracks => "No saved tracks",
+                LibraryView::AlbumTracks { .. } => "No tracks",
+                _ => "No items",
+            };
+            Paragraph::new(msg)
+                .style(theme::muted())
+                .render(area, frame);
+            return;
+        }
+
+        let items: Vec<ListItem> = self
+            .library_tracks
+            .iter()
+            .enumerate()
+            .map(|(i, track)| {
+                let name = &track.name;
+                let artists = format_artists(&track.artists);
+                let dur = format_duration(track.duration);
+                let num = i + 1;
+                ListItem::new(format!("{num:>3}  {name} — {artists}  ({dur})"))
+            })
+            .collect();
+
+        let list = List::new(items)
+            .style(theme::list_normal())
+            .highlight_style(theme::list_selected())
+            .highlight_symbol("▶ ");
+
+        // Split area to show pagination info below the list.
+        if self.library_tracks.len() < self.library_tracks_total as usize {
+            let split = Flex::vertical()
+                .constraints([Constraint::Min(1), Constraint::Fixed(1)])
+                .split(area);
+
+            let mut state = self.library_tracks_list_state.clone();
+            StatefulWidget::render(&list, split[0], frame, &mut state);
+
+            let info = format!(
+                "Showing {}/{} — scroll down to load more",
+                self.library_tracks.len(),
+                self.library_tracks_total
+            );
+            Paragraph::new(info)
+                .style(theme::muted())
+                .render(split[1], frame);
+        } else {
+            let mut state = self.library_tracks_list_state.clone();
+            StatefulWidget::render(&list, area, frame, &mut state);
+        }
+    }
+
+    fn render_library_albums(&self, area: Rect, frame: &mut Frame) {
+        if self.library_albums.is_empty() {
+            let msg = match self.library_view {
+                LibraryView::SavedAlbums => "No saved albums",
+                LibraryView::ArtistAlbums { .. } => "No albums",
+                _ => "No items",
+            };
+            Paragraph::new(msg)
+                .style(theme::muted())
+                .render(area, frame);
+            return;
+        }
+
+        let items: Vec<ListItem> = self
+            .library_albums
+            .iter()
+            .map(|album| {
+                let display = if album.artists.is_empty() {
+                    album.name.clone()
+                } else {
+                    format!("{} — {}", album.name, format_artists(&album.artists))
+                };
+                ListItem::new(format!("  {display}"))
+            })
+            .collect();
+
+        let list = List::new(items)
+            .style(theme::list_normal())
+            .highlight_style(theme::list_selected())
+            .highlight_symbol("▶ ");
+
+        if self.library_albums.len() < self.library_albums_total as usize {
+            let split = Flex::vertical()
+                .constraints([Constraint::Min(1), Constraint::Fixed(1)])
+                .split(area);
+
+            let mut state = self.library_albums_list_state.clone();
+            StatefulWidget::render(&list, split[0], frame, &mut state);
+
+            let info = format!(
+                "Showing {}/{} — scroll down to load more",
+                self.library_albums.len(),
+                self.library_albums_total
+            );
+            Paragraph::new(info)
+                .style(theme::muted())
+                .render(split[1], frame);
+        } else {
+            let mut state = self.library_albums_list_state.clone();
+            StatefulWidget::render(&list, area, frame, &mut state);
+        }
+    }
+
     fn render_mini_status(&self, area: Rect, frame: &mut Frame) {
         if let Some(ref state) = self.playback {
             let (icon, style) = match state.status {
@@ -1122,6 +1670,10 @@ fn spectrum_color(frac: f64) -> ftui::PackedRgba {
     // SAFETY: clamped to 0..=255 above
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     ftui::PackedRgba::rgb(red as u8, green as u8, blue as u8)
+}
+
+fn usize_to_u32(val: usize) -> u32 {
+    u32::try_from(val).unwrap_or(u32::MAX)
 }
 
 fn format_artists(artists: &[sp_core::Artist]) -> String {
@@ -1536,5 +2088,183 @@ mod tests {
         let cmd = app.update(Msg::Quit);
         assert!(matches!(cmd, Cmd::None));
         assert_eq!(app.view, ActiveView::NowPlaying);
+    }
+
+    fn sample_album() -> Album {
+        Album {
+            id: AlbumId::new("al1".to_string()),
+            name: "Test Album".to_string(),
+            artists: vec![Artist {
+                id: ArtistId::new("a1".to_string()),
+                name: "Test Artist".to_string(),
+            }],
+            images: vec![],
+        }
+    }
+
+    #[test]
+    fn open_library_switches_view() {
+        let mut app = test_app();
+        let cmd = app.update(Msg::OpenLibrary);
+        assert_eq!(app.view, ActiveView::Library);
+        assert_eq!(app.library_view, LibraryView::SavedTracks);
+        assert!(app.library_breadcrumb.is_empty());
+        assert!(matches!(cmd, Cmd::Task(..)));
+    }
+
+    #[test]
+    fn got_saved_tracks_populates_list() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+        let tracks = vec![sample_track(), sample_track()];
+        app.update(Msg::GotSavedTracks { tracks, total: 100 });
+        assert_eq!(app.library_tracks.len(), 2);
+        assert_eq!(app.library_tracks_total, 100);
+        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn got_saved_tracks_appends_on_pagination() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+
+        // First page
+        app.update(Msg::GotSavedTracks {
+            tracks: vec![sample_track()],
+            total: 2,
+        });
+        assert_eq!(app.library_tracks.len(), 1);
+
+        // Second page (offset > 0)
+        app.library_tracks_offset = 1;
+        app.update(Msg::GotSavedTracks {
+            tracks: vec![sample_track()],
+            total: 2,
+        });
+        assert_eq!(app.library_tracks.len(), 2);
+    }
+
+    #[test]
+    fn got_saved_albums_populates_list() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedAlbums;
+        let albums = vec![sample_album()];
+        app.update(Msg::GotSavedAlbums { albums, total: 10 });
+        assert_eq!(app.library_albums.len(), 1);
+        assert_eq!(app.library_albums_total, 10);
+        assert_eq!(app.library_albums_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn got_album_tracks_populates_list() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        let tracks = vec![sample_track(), sample_track(), sample_track()];
+        app.update(Msg::GotAlbumTracks(tracks));
+        assert_eq!(app.library_tracks.len(), 3);
+        assert_eq!(app.library_tracks_total, 3);
+        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn got_artist_albums_populates_list() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        let albums = vec![sample_album(), sample_album()];
+        app.update(Msg::GotArtistAlbums(albums));
+        assert_eq!(app.library_albums.len(), 2);
+        assert_eq!(app.library_albums_total, 2);
+        assert_eq!(app.library_albums_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn library_selection_navigates() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+        app.library_tracks = vec![sample_track(), sample_track(), sample_track()];
+        app.library_tracks_list_state.select(Some(0));
+
+        app.update(Msg::SelectNext);
+        assert_eq!(app.library_tracks_list_state.selected(), Some(1));
+
+        app.update(Msg::SelectNext);
+        assert_eq!(app.library_tracks_list_state.selected(), Some(2));
+
+        // Wraps around
+        app.update(Msg::SelectNext);
+        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+    }
+
+    #[test]
+    fn library_tab_switching() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+
+        let cmd = app.update(Msg::LibrarySavedAlbums);
+        assert_eq!(app.library_view, LibraryView::SavedAlbums);
+        assert!(matches!(cmd, Cmd::Task(..)));
+
+        let cmd = app.update(Msg::LibrarySavedTracks);
+        assert_eq!(app.library_view, LibraryView::SavedTracks);
+        assert!(matches!(cmd, Cmd::Task(..)));
+    }
+
+    #[test]
+    fn library_breadcrumb_navigation() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedAlbums;
+        app.library_albums = vec![sample_album()];
+        app.library_albums_list_state.select(Some(0));
+
+        // Drill into an album
+        app.update(Msg::LibraryOpenAlbum {
+            album_id: AlbumId::new("al1".to_string()),
+            album_name: "Test Album".to_string(),
+        });
+        assert!(matches!(app.library_view, LibraryView::AlbumTracks { .. }));
+        assert_eq!(app.library_breadcrumb.len(), 1);
+
+        // Go back
+        app.update(Msg::LibraryBack);
+        assert_eq!(app.library_view, LibraryView::SavedAlbums);
+        assert!(app.library_breadcrumb.is_empty());
+    }
+
+    #[test]
+    fn library_back_at_root_goes_to_now_playing() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+        assert!(app.library_breadcrumb.is_empty());
+
+        app.update(Msg::LibraryBack);
+        assert_eq!(app.view, ActiveView::NowPlaying);
+    }
+
+    #[test]
+    fn quit_from_library_goes_to_now_playing() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        let cmd = app.update(Msg::Quit);
+        assert!(matches!(cmd, Cmd::None));
+        assert_eq!(app.view, ActiveView::NowPlaying);
+    }
+
+    #[test]
+    fn library_empty_saved_tracks_selects_none() {
+        let mut app = test_app();
+        app.view = ActiveView::Library;
+        app.library_view = LibraryView::SavedTracks;
+        app.update(Msg::GotSavedTracks {
+            tracks: vec![],
+            total: 0,
+        });
+        assert!(app.library_tracks.is_empty());
+        assert_eq!(app.library_tracks_list_state.selected(), None);
     }
 }

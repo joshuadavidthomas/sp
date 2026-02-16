@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde::Serialize;
+use sp_core::AlbumId;
+use sp_core::ArtistId;
 use sp_core::DeviceId;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
@@ -28,6 +30,10 @@ pub enum Request {
     Search { query: String },
     GetQueue,
     PlayTrack { track_id: TrackId },
+    GetSavedTracks { offset: u32, limit: u32 },
+    GetSavedAlbums { offset: u32, limit: u32 },
+    GetAlbumTracks { album_id: AlbumId },
+    GetArtistAlbums { artist_id: ArtistId },
 }
 
 #[cfg(test)]
@@ -149,6 +155,48 @@ mod tests {
     fn play_track_serde_roundtrip() {
         let req = Request::PlayTrack {
             track_id: sp_core::TrackId::new("abc123".to_string()),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(req, parsed);
+    }
+
+    #[test]
+    fn get_saved_tracks_serde_roundtrip() {
+        let req = Request::GetSavedTracks {
+            offset: 0,
+            limit: 50,
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(req, parsed);
+    }
+
+    #[test]
+    fn get_saved_albums_serde_roundtrip() {
+        let req = Request::GetSavedAlbums {
+            offset: 20,
+            limit: 50,
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(req, parsed);
+    }
+
+    #[test]
+    fn get_album_tracks_serde_roundtrip() {
+        let req = Request::GetAlbumTracks {
+            album_id: sp_core::AlbumId::new("album-xyz".to_string()),
+        };
+        let json = serde_json::to_string(&req).unwrap();
+        let parsed: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(req, parsed);
+    }
+
+    #[test]
+    fn get_artist_albums_serde_roundtrip() {
+        let req = Request::GetArtistAlbums {
+            artist_id: sp_core::ArtistId::new("artist-xyz".to_string()),
         };
         let json = serde_json::to_string(&req).unwrap();
         let parsed: Request = serde_json::from_str(&json).unwrap();

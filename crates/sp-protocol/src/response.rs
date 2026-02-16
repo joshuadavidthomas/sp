@@ -1,5 +1,6 @@
 use serde::Deserialize;
 use serde::Serialize;
+use sp_core::Album;
 use sp_core::DeviceId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
@@ -16,6 +17,10 @@ pub enum Response {
     Devices(Vec<DeviceInfo>),
     SearchResults(SearchResults),
     Queue(Vec<Track>),
+    SavedTracks { tracks: Vec<Track>, total: u32 },
+    SavedAlbums { albums: Vec<Album>, total: u32 },
+    AlbumTracks(Vec<Track>),
+    ArtistAlbums(Vec<Album>),
     Error(ResponseError),
 }
 
@@ -146,6 +151,54 @@ mod tests {
     #[test]
     fn queue_serde_roundtrip() {
         let resp = Response::Queue(vec![]);
+        let json = serde_json::to_string(&resp).unwrap();
+        let parsed: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(resp, parsed);
+    }
+
+    #[test]
+    fn saved_tracks_serde_roundtrip() {
+        let resp = Response::SavedTracks {
+            tracks: vec![sample_track()],
+            total: 42,
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        let parsed: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(resp, parsed);
+    }
+
+    #[test]
+    fn saved_albums_serde_roundtrip() {
+        let resp = Response::SavedAlbums {
+            albums: vec![sp_core::Album {
+                id: AlbumId::new("al1".to_string()),
+                name: "Album".to_string(),
+                artists: vec![],
+                images: vec![],
+            }],
+            total: 10,
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        let parsed: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(resp, parsed);
+    }
+
+    #[test]
+    fn album_tracks_serde_roundtrip() {
+        let resp = Response::AlbumTracks(vec![sample_track()]);
+        let json = serde_json::to_string(&resp).unwrap();
+        let parsed: Response = serde_json::from_str(&json).unwrap();
+        assert_eq!(resp, parsed);
+    }
+
+    #[test]
+    fn artist_albums_serde_roundtrip() {
+        let resp = Response::ArtistAlbums(vec![sp_core::Album {
+            id: AlbumId::new("al1".to_string()),
+            name: "Album".to_string(),
+            artists: vec![],
+            images: vec![],
+        }]);
         let json = serde_json::to_string(&resp).unwrap();
         let parsed: Response = serde_json::from_str(&json).unwrap();
         assert_eq!(resp, parsed);

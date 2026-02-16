@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use ftui::Cmd;
 use sp_client::Client;
+use sp_core::AlbumId;
+use sp_core::ArtistId;
 use sp_core::DeviceId;
 use sp_core::PlayState;
 use sp_core::TrackId;
@@ -119,5 +121,57 @@ impl DaemonBridge {
             Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
             Err(e) => Msg::CommandFailed(e.to_string()),
         })
+    }
+
+    /// Create a command that fetches saved tracks from the user's library.
+    pub fn cmd_get_saved_tracks(&self, offset: u32, limit: u32) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(
+            move || match bridge.request(Request::GetSavedTracks { offset, limit }) {
+                Ok(Response::SavedTracks { tracks, total }) => {
+                    Msg::GotSavedTracks { tracks, total }
+                }
+                Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+                Err(e) => Msg::CommandFailed(e.to_string()),
+            },
+        )
+    }
+
+    /// Create a command that fetches saved albums from the user's library.
+    pub fn cmd_get_saved_albums(&self, offset: u32, limit: u32) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(
+            move || match bridge.request(Request::GetSavedAlbums { offset, limit }) {
+                Ok(Response::SavedAlbums { albums, total }) => {
+                    Msg::GotSavedAlbums { albums, total }
+                }
+                Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+                Err(e) => Msg::CommandFailed(e.to_string()),
+            },
+        )
+    }
+
+    /// Create a command that fetches tracks for an album.
+    pub fn cmd_get_album_tracks(&self, album_id: AlbumId) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(
+            move || match bridge.request(Request::GetAlbumTracks { album_id }) {
+                Ok(Response::AlbumTracks(tracks)) => Msg::GotAlbumTracks(tracks),
+                Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+                Err(e) => Msg::CommandFailed(e.to_string()),
+            },
+        )
+    }
+
+    /// Create a command that fetches albums for an artist.
+    pub fn cmd_get_artist_albums(&self, artist_id: ArtistId) -> Cmd<Msg> {
+        let bridge = self.clone();
+        Cmd::task(
+            move || match bridge.request(Request::GetArtistAlbums { artist_id }) {
+                Ok(Response::ArtistAlbums(albums)) => Msg::GotArtistAlbums(albums),
+                Ok(other) => Msg::CommandFailed(format!("unexpected response: {other:?}")),
+                Err(e) => Msg::CommandFailed(e.to_string()),
+            },
+        )
     }
 }

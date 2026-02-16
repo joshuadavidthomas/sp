@@ -1,6 +1,9 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use crate::Album;
+use crate::AlbumId;
+use crate::ArtistId;
 use crate::DeviceId;
 use crate::DeviceInfo;
 use crate::PlayState;
@@ -66,6 +69,41 @@ pub trait MusicProvider: Send + Sync {
         query: &str,
     ) -> impl Future<Output = Result<SearchResults, Self::Error>> + Send;
     fn queue(&self) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send;
+}
+
+/// Accesses a user's saved library — tracks, albums, and artist browsing.
+pub trait LibraryProvider: Send + Sync {
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    /// Fetch a page of saved tracks.
+    ///
+    /// Returns `(tracks, total_count)`.
+    fn saved_tracks(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<(Vec<Track>, u32), Self::Error>> + Send;
+
+    /// Fetch a page of saved albums.
+    ///
+    /// Returns `(albums, total_count)`.
+    fn saved_albums(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<(Vec<Album>, u32), Self::Error>> + Send;
+
+    /// Fetch the tracks on an album.
+    fn album_tracks(
+        &self,
+        album_id: &AlbumId,
+    ) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send;
+
+    /// Fetch an artist's albums.
+    fn artist_albums(
+        &self,
+        artist_id: &ArtistId,
+    ) -> impl Future<Output = Result<Vec<Album>, Self::Error>> + Send;
 }
 
 // Blanket impls for Arc<P> — allows providers wrapped in Arc to be
@@ -147,5 +185,39 @@ impl<P: MusicProvider> MusicProvider for Arc<P> {
 
     fn queue(&self) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send {
         (**self).queue()
+    }
+}
+
+impl<P: LibraryProvider> LibraryProvider for Arc<P> {
+    type Error = P::Error;
+
+    fn saved_tracks(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<(Vec<Track>, u32), Self::Error>> + Send {
+        (**self).saved_tracks(offset, limit)
+    }
+
+    fn saved_albums(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<(Vec<Album>, u32), Self::Error>> + Send {
+        (**self).saved_albums(offset, limit)
+    }
+
+    fn album_tracks(
+        &self,
+        album_id: &AlbumId,
+    ) -> impl Future<Output = Result<Vec<Track>, Self::Error>> + Send {
+        (**self).album_tracks(album_id)
+    }
+
+    fn artist_albums(
+        &self,
+        artist_id: &ArtistId,
+    ) -> impl Future<Output = Result<Vec<Album>, Self::Error>> + Send {
+        (**self).artist_albums(artist_id)
     }
 }

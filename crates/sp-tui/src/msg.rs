@@ -1,3 +1,6 @@
+use sp_core::Album;
+use sp_core::AlbumId;
+use sp_core::ArtistId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::SearchResults;
@@ -65,6 +68,34 @@ pub enum Msg {
     GotQueue(Vec<Track>),
     /// Switch to the now-playing view.
     GoNowPlaying,
+    /// Open library view.
+    OpenLibrary,
+    /// Switch library sub-view to saved tracks.
+    LibrarySavedTracks,
+    /// Switch library sub-view to saved albums.
+    LibrarySavedAlbums,
+    /// Drill into an album's track listing.
+    LibraryOpenAlbum {
+        album_id: AlbumId,
+        album_name: String,
+    },
+    /// Drill into an artist's discography.
+    LibraryOpenArtist {
+        artist_id: ArtistId,
+        artist_name: String,
+    },
+    /// Navigate back in the library breadcrumb.
+    LibraryBack,
+    /// Received saved tracks from daemon.
+    GotSavedTracks { tracks: Vec<Track>, total: u32 },
+    /// Received saved albums from daemon.
+    GotSavedAlbums { albums: Vec<Album>, total: u32 },
+    /// Received an album's tracks from daemon.
+    GotAlbumTracks(Vec<Track>),
+    /// Received an artist's albums from daemon.
+    GotArtistAlbums(Vec<Album>),
+    /// Load the next page of the current library list.
+    LibraryLoadMore,
 
     // Raw terminal event — dispatched by update() based on context.
     /// A terminal event not yet interpreted as an app action.

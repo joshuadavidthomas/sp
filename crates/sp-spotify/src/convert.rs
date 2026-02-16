@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use rspotify::model::CurrentPlaybackContext;
 use rspotify::model::Device;
+use rspotify::model::FullAlbum;
 use rspotify::model::FullArtist;
 use rspotify::model::FullTrack;
 use rspotify::model::PlayableItem;
@@ -11,6 +12,7 @@ use rspotify::model::RepeatState;
 use rspotify::model::SimplifiedAlbum;
 use rspotify::model::SimplifiedArtist;
 use rspotify::model::SimplifiedPlaylist;
+use rspotify::model::SimplifiedTrack;
 use sp_core::ActiveState;
 use sp_core::Album;
 use sp_core::AlbumId;
@@ -82,6 +84,58 @@ pub(crate) fn convert_full_artist(artist: &FullArtist) -> Artist {
     Artist {
         id: ArtistId::new(artist.id.to_string()),
         name: artist.name.clone(),
+    }
+}
+
+pub(crate) fn convert_full_album(album: &FullAlbum) -> Album {
+    Album {
+        id: AlbumId::new(album.id.to_string()),
+        name: album.name.clone(),
+        artists: album
+            .artists
+            .iter()
+            .map(convert_simplified_artist)
+            .collect(),
+        images: album.images.iter().map(|img| img.url.clone()).collect(),
+    }
+}
+
+/// Convert a simplified track into a domain Track.
+///
+/// Simplified tracks come from album track listings and lack some data
+/// that full tracks carry (notably the album field is optional).
+/// The caller can supply the parent album to fill in the missing info.
+pub(crate) fn convert_simplified_track(
+    track: &SimplifiedTrack,
+    parent_album: Option<&Album>,
+) -> Track {
+    let id = track.id.as_ref().map_or_else(
+        || TrackId::new(String::new()),
+        |id| TrackId::new(id.to_string()),
+    );
+
+    let album = track
+        .album
+        .as_ref()
+        .map(convert_simplified_album)
+        .or_else(|| parent_album.cloned())
+        .unwrap_or_else(|| Album {
+            id: AlbumId::new(String::new()),
+            name: String::new(),
+            artists: vec![],
+            images: vec![],
+        });
+
+    Track {
+        id,
+        name: track.name.clone(),
+        artists: track
+            .artists
+            .iter()
+            .map(convert_simplified_artist)
+            .collect(),
+        album,
+        duration: chrono_to_std(track.duration),
     }
 }
 

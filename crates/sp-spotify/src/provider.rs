@@ -19,10 +19,14 @@ use rspotify::model::PlayableItem;
 use rspotify::model::SearchType;
 use rspotify::prelude::BaseClient;
 use rspotify::prelude::OAuthClient;
+use sp_core::Album;
+use sp_core::AlbumId;
+use sp_core::ArtistId;
 use sp_core::AuthProvider;
 use sp_core::AuthStatus;
 use sp_core::DeviceId;
 use sp_core::DeviceInfo;
+use sp_core::LibraryProvider;
 use sp_core::MusicProvider;
 use sp_core::PlayState;
 use sp_core::PlaybackProvider;
@@ -577,6 +581,126 @@ impl MusicProvider for SpotifyProvider {
                 PlayableItem::Episode(_) | PlayableItem::Unknown(_) => None,
             })
             .collect())
+    }
+}
+
+impl LibraryProvider for SpotifyProvider {
+    type Error = SpotifyError;
+
+    async fn saved_tracks(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Track>, u32), Self::Error> {
+        let client = self.rspotify_client().await?;
+        let page = client
+            .current_user_saved_tracks_manual(None, Some(limit), Some(offset))
+            .await
+            .map_err(Self::web_api_err)?;
+
+        let tracks = page
+            .items
+            .iter()
+            .map(|saved| convert::convert_full_track(&saved.track))
+            .collect();
+
+        Ok((tracks, page.total))
+    }
+
+    async fn saved_albums(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Album>, u32), Self::Error> {
+        let client = self.rspotify_client().await?;
+        let page = client
+            .current_user_saved_albums_manual(None, Some(limit), Some(offset))
+            .await
+            .map_err(Self::web_api_err)?;
+
+        let albums = page
+            .items
+            .iter()
+            .map(|saved| convert::convert_full_album(&saved.album))
+            .collect();
+
+        Ok((albums, page.total))
+    }
+
+    async fn album_tracks(&self, album_id: &AlbumId) -> Result<Vec<Track>, Self::Error> {
+        let client = self.rspotify_client().await?;
+        let rspotify_id = rspotify::model::AlbumId::from_id(album_id.as_str()).map_err(|e| {
+            SpotifyError::WebApi {
+                reason: format!("invalid album id: {e}"),
+            }
+        })?;
+
+        // Fetch the album to get metadata for the parent album context.
+        let full_album = client
+            .album(rspotify_id.clone(), None)
+            .await
+            .map_err(Self::web_api_err)?;
+        let parent_album = convert::convert_full_album(&full_album);
+
+        // Collect all pages of tracks (albums can have 50+ tracks).
+        let mut all_tracks = Vec::new();
+        let mut offset = 0u32;
+        loop {
+            let page = client
+                .album_track_manual(rspotify_id.clone(), None, Some(50), Some(offset))
+                .await
+                .map_err(Self::web_api_err)?;
+
+            all_tracks.extend(
+                page.items
+                    .iter()
+                    .map(|t| convert::convert_simplified_track(t, Some(&parent_album))),
+            );
+
+            if page.next.is_none() || all_tracks.len() >= page.total as usize {
+                break;
+            }
+            offset += page.limit;
+        }
+
+        Ok(all_tracks)
+    }
+
+    async fn artist_albums(&self, artist_id: &ArtistId) -> Result<Vec<Album>, Self::Error> {
+        let client = self.rspotify_client().await?;
+        let rspotify_id = rspotify::model::ArtistId::from_id(artist_id.as_str()).map_err(|e| {
+            SpotifyError::WebApi {
+                reason: format!("invalid artist id: {e}"),
+            }
+        })?;
+
+        // Fetch all pages of albums.
+        let mut all_albums = Vec::new();
+        let mut offset = 0u32;
+        loop {
+            let page = client
+                .artist_albums_manual(
+                    rspotify_id.clone(),
+                    [
+                        rspotify::model::AlbumType::Album,
+                        rspotify::model::AlbumType::Single,
+                    ],
+                    None,
+                    Some(50),
+                    Some(offset),
+                )
+                .await
+                .map_err(Self::web_api_err)?;
+
+            all_albums.extend(page.items.iter().map(convert::convert_simplified_album));
+
+            if page.next.is_none() || all_albums.len() >= page.total as usize {
+                break;
+            }
+            offset += page.limit;
+        }
+
+        Ok(all_albums)
     }
 }
 

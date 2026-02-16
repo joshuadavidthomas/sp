@@ -1,8 +1,12 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use sp_core::Album;
+use sp_core::AlbumId;
+use sp_core::ArtistId;
 use sp_core::DeviceId;
 use sp_core::DeviceInfo;
+use sp_core::LibraryProvider;
 use sp_core::MusicProvider;
 use sp_core::PlayState;
 use sp_core::PlaybackProvider;
@@ -28,6 +32,7 @@ pub struct MockProvider {
     pub state: Mutex<PlayState>,
     pub devices: Mutex<Vec<DeviceInfo>>,
     pub tracks: Mutex<Vec<Track>>,
+    pub albums: Mutex<Vec<Album>>,
     fail_next: Mutex<Option<String>>,
 }
 
@@ -45,6 +50,7 @@ impl MockProvider {
             }),
             devices: Mutex::new(vec![]),
             tracks: Mutex::new(vec![]),
+            albums: Mutex::new(vec![]),
             fail_next: Mutex::new(None),
         }
     }
@@ -160,5 +166,45 @@ impl MusicProvider for MockProvider {
     async fn queue(&self) -> Result<Vec<Track>, Self::Error> {
         self.check_fail()?;
         Ok(self.tracks.lock().unwrap().clone())
+    }
+}
+
+impl LibraryProvider for MockProvider {
+    type Error = MockError;
+
+    async fn saved_tracks(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Track>, u32), Self::Error> {
+        self.check_fail()?;
+        let tracks = self.tracks.lock().unwrap();
+        let total = u32::try_from(tracks.len()).unwrap_or(u32::MAX);
+        let start = (offset as usize).min(tracks.len());
+        let end = (start + limit as usize).min(tracks.len());
+        Ok((tracks[start..end].to_vec(), total))
+    }
+
+    async fn saved_albums(
+        &self,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<Album>, u32), Self::Error> {
+        self.check_fail()?;
+        let albums = self.albums.lock().unwrap();
+        let total = u32::try_from(albums.len()).unwrap_or(u32::MAX);
+        let start = (offset as usize).min(albums.len());
+        let end = (start + limit as usize).min(albums.len());
+        Ok((albums[start..end].to_vec(), total))
+    }
+
+    async fn album_tracks(&self, _album_id: &AlbumId) -> Result<Vec<Track>, Self::Error> {
+        self.check_fail()?;
+        Ok(self.tracks.lock().unwrap().clone())
+    }
+
+    async fn artist_albums(&self, _artist_id: &ArtistId) -> Result<Vec<Album>, Self::Error> {
+        self.check_fail()?;
+        Ok(self.albums.lock().unwrap().clone())
     }
 }

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sp_core::LibraryProvider;
 use sp_core::MusicProvider;
 use sp_core::PlaybackProvider;
 use sp_protocol::Event;
@@ -47,7 +48,7 @@ pub struct ServerHandle {
 
 impl<P> Server<P>
 where
-    P: PlaybackProvider + MusicProvider + 'static,
+    P: PlaybackProvider + MusicProvider + LibraryProvider + 'static,
 {
     /// Create a new server and its control handle.
     ///

@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::path::PathBuf;
 
+use sp_core::LibraryProvider;
 use sp_core::MusicProvider;
 use sp_core::PlaybackProvider;
 use sp_server::Server;
@@ -34,7 +35,7 @@ pub struct Daemon<P> {
 
 impl<P> Daemon<P>
 where
-    P: PlaybackProvider + MusicProvider + 'static,
+    P: PlaybackProvider + MusicProvider + LibraryProvider + 'static,
 {
     /// Create a new daemon.
     ///

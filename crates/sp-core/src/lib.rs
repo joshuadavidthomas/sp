@@ -22,5 +22,6 @@ pub use crate::model::Track;
 pub use crate::model::Volume;
 pub use crate::provider::AuthProvider;
 pub use crate::provider::AuthStatus;
+pub use crate::provider::LibraryProvider;
 pub use crate::provider::MusicProvider;
 pub use crate::provider::PlaybackProvider;

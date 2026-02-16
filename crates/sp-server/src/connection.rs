@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use sp_core::LibraryProvider;
 use sp_core::MusicProvider;
 use sp_core::PlaybackProvider;
 use sp_protocol::Event;
@@ -29,7 +30,7 @@ pub(crate) async fn handle_connection<P>(
     event_rx: broadcast::Receiver<Event>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) where
-    P: PlaybackProvider + MusicProvider + 'static,
+    P: PlaybackProvider + MusicProvider + LibraryProvider + 'static,
 {
     let (read_half, write_half) = stream.into_split();
 
@@ -80,7 +81,7 @@ pub(crate) async fn handle_connection<P>(
 
 async fn dispatch_line<P>(line: &str, provider: &P, outbound_tx: &mpsc::Sender<String>)
 where
-    P: PlaybackProvider + MusicProvider,
+    P: PlaybackProvider + MusicProvider + LibraryProvider,
 {
     match Message::from_line(line) {
         Ok(Message::Request { id, request }) => {

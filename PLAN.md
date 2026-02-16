@@ -425,10 +425,10 @@ Browse, search, and navigate the Spotify library from the TUI.
 
 ### 4.3 Library view
 
-- [ ] Saved tracks list
-- [ ] Saved albums list
-- [ ] Browse artist discographies
-- [ ] Navigate and play
+- [x] Saved tracks list
+- [x] Saved albums list
+- [x] Browse artist discographies
+- [x] Navigate and play
 
 ### 4.4 Playlist view
 
