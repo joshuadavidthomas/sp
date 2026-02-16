@@ -201,9 +201,12 @@ fn compute_band_edges(fft_size: usize, bands: usize, sample_rate: u32) -> Vec<us
     let nyquist = f64::from(sample_rate) / 2.0;
     let bin_hz = nyquist / (output_len - 1) as f64;
 
-    // Frequency range: 20 Hz to Nyquist
-    let f_min: f64 = 20.0;
-    let f_max = nyquist;
+    // Frequency range: 60 Hz to 16 kHz.
+    // Below 60 Hz there is little musical content and the FFT resolution
+    // (~21 Hz/bin at 44.1 kHz / 2048) cannot distinguish individual bands.
+    // Spotify streams carry negligible energy above 16 kHz.
+    let f_min: f64 = 60.0;
+    let f_max: f64 = 16000.0;
     let log_min = f_min.ln();
     let log_max = f_max.ln();
 
@@ -215,10 +218,13 @@ fn compute_band_edges(fft_size: usize, bands: usize, sample_rate: u32) -> Vec<us
         edges.push(bin.min(output_len));
     }
 
-    // Ensure edges are monotonically non-decreasing
+    // Ensure every band gets at least one FFT bin. At the low end, multiple
+    // log-spaced bands can map to the same bin because the FFT resolution is
+    // coarser than the desired frequency spacing. Pushing edges forward by 1
+    // gives each band a unique bin, which is the best the resolution allows.
     for i in 1..edges.len() {
-        if edges[i] < edges[i - 1] {
-            edges[i] = edges[i - 1];
+        if edges[i] <= edges[i - 1] {
+            edges[i] = edges[i - 1] + 1;
         }
     }
 
@@ -394,5 +400,15 @@ mod tests {
     fn wrong_sample_count_panics() {
         let mut analyzer = SpectrumAnalyzer::new(FFT_SIZE, 32, SAMPLE_RATE);
         analyzer.analyze(&[0.0; 1024]);
+    }
+
+    #[test]
+    fn every_band_gets_at_least_one_bin() {
+        let analyzer = SpectrumAnalyzer::new(FFT_SIZE, 32, SAMPLE_RATE);
+        for i in 0..32 {
+            let lo = analyzer.band_edges[i];
+            let hi = analyzer.band_edges[i + 1];
+            assert!(hi > lo, "band {i} has zero bins: edges [{lo}..{hi})");
+        }
     }
 }
