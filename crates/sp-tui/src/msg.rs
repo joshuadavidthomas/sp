@@ -35,6 +35,8 @@ pub enum Msg {
     ToggleShuffle,
     /// Cycle repeat mode (off → context → track → off).
     CycleRepeat,
+    /// Cycle to the next built-in theme.
+    CycleTheme,
 
     // Daemon events (from subscription)
     /// Playback state changed (pushed by daemon).

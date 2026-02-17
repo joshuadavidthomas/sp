@@ -233,6 +233,8 @@ pub struct TuiApp {
     error: Option<String>,
     /// Bridge for daemon communication.
     bridge: DaemonBridge,
+    /// Which built-in theme is active (for cycling and persistence).
+    theme_name: theme::ThemeName,
     /// Active color theme.
     theme: theme::Theme,
     /// Search text input.
@@ -318,12 +320,14 @@ impl TuiApp {
     /// Create a new TUI app connected to the daemon at `socket_path`.
     #[must_use]
     pub fn new(socket_path: PathBuf, handle: Handle) -> Self {
-        let theme = theme::Theme::default();
+        let theme_name = theme::ThemeName::default();
+        let theme = theme::Theme::from_name(theme_name);
         Self {
             playback: None,
             view: ActiveView::NowPlaying,
             error: None,
             bridge: DaemonBridge::new(socket_path, handle),
+            theme_name,
             theme,
             search_input: TextInput::new(),
             search_focused: false,
@@ -606,6 +610,7 @@ impl TuiApp {
             Event::Key(k) if k.is_char('-') => self.update_action(Msg::VolumeDown),
             Event::Key(k) if k.is_char('s') => self.update_action(Msg::ToggleShuffle),
             Event::Key(k) if k.is_char('r') => self.update_action(Msg::CycleRepeat),
+            Event::Key(k) if k.is_char('t') => self.update_action(Msg::CycleTheme),
             Event::Key(k) if k.is_char('j') || k.code == KeyCode::Down => {
                 self.update_action(Msg::SelectNext)
             }
@@ -751,6 +756,7 @@ impl TuiApp {
             Msg::VolumeDown => self.update_volume(false),
             Msg::ToggleShuffle => self.update_shuffle(),
             Msg::CycleRepeat => self.update_repeat(),
+            Msg::CycleTheme => self.apply_theme(self.theme_name.next()),
 
             msg => self.update_common(msg),
         }
@@ -1229,6 +1235,22 @@ impl TuiApp {
         self.bridge.cmd_fire_and_forget(Request::SetRepeat { mode })
     }
 
+    /// Switch to a new theme by name. Updates the palette, recomputes
+    /// derived state (spectrum gradient), and takes effect immediately
+    /// on the next frame — no restart required.
+    #[allow(clippy::cast_precision_loss)] // band count always fits in f64
+    fn apply_theme(&mut self, name: theme::ThemeName) -> Cmd<Msg> {
+        self.theme_name = name;
+        self.theme = theme::Theme::from_name(name);
+        // Recompute the spectrum gradient from the new palette.
+        for (i, color) in self.spectrum_colors.iter_mut().enumerate() {
+            *color = self
+                .theme
+                .spectrum_color(i as f64 / NUM_SPECTRUM_BANDS as f64);
+        }
+        Cmd::none()
+    }
+
     /// Drain pending spectrum updates whose latency compensation has expired.
     ///
     /// Spectrum data arrives before the corresponding audio reaches the
@@ -1409,7 +1431,7 @@ impl TuiApp {
                 }
 
                 render_help_line(
-                    "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  q quit",
+                    "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  t theme  q quit",
                     &self.theme,
                     chunks[6],
                     frame,

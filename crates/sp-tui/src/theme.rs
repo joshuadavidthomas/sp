@@ -1,6 +1,58 @@
+use std::fmt;
+
 use ftui::PackedRgba;
 use ftui::Style;
 use ftui::StyleFlags;
+
+/// Identifies a built-in theme by name.
+///
+/// Used for cycling, persistence, and the theme picker overlay.
+/// Variant order defines the cycling order for the `t` keybind.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeName {
+    #[default]
+    Spotify,
+    CatppuccinMocha,
+    Nord,
+    HighContrast,
+}
+
+impl ThemeName {
+    /// All built-in themes in cycling order.
+    pub const ALL: &[Self] = &[
+        Self::Spotify,
+        Self::CatppuccinMocha,
+        Self::Nord,
+        Self::HighContrast,
+    ];
+
+    /// The next theme in the cycling order, wrapping around.
+    #[must_use]
+    pub fn next(self) -> Self {
+        let idx = Self::ALL
+            .iter()
+            .position(|&n| n == self)
+            .expect("all variants are in ALL");
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    /// Human-readable display name for the theme.
+    #[must_use]
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Spotify => "Spotify",
+            Self::CatppuccinMocha => "Catppuccin Mocha",
+            Self::Nord => "Nord",
+            Self::HighContrast => "High Contrast",
+        }
+    }
+}
+
+impl fmt::Display for ThemeName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.display_name())
+    }
+}
 
 // Semantic theme with palette fields, style methods, and built-in constructors.
 //
@@ -86,6 +138,17 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// Construct the theme for a given [`ThemeName`].
+    #[must_use]
+    pub fn from_name(name: ThemeName) -> Self {
+        match name {
+            ThemeName::Spotify => Self::spotify(),
+            ThemeName::CatppuccinMocha => Self::catppuccin_mocha(),
+            ThemeName::Nord => Self::nord(),
+            ThemeName::HighContrast => Self::high_contrast(),
+        }
+    }
+
     // Built-in theme constructors
 
     /// Spotify-inspired dark theme — green accent on near-black background.
@@ -592,6 +655,68 @@ mod tests {
         assert_eq!(t.fg_primary, PackedRgba::rgb(255, 255, 255));
         // Deep bg is pure black
         assert_eq!(t.bg_deep, PackedRgba::rgb(0, 0, 0));
+    }
+
+    // ThemeName tests
+
+    #[test]
+    fn theme_name_default_is_spotify() {
+        assert_eq!(ThemeName::default(), ThemeName::Spotify);
+    }
+
+    #[test]
+    fn theme_name_all_contains_every_variant() {
+        assert_eq!(ThemeName::ALL.len(), 4);
+        assert!(ThemeName::ALL.contains(&ThemeName::Spotify));
+        assert!(ThemeName::ALL.contains(&ThemeName::CatppuccinMocha));
+        assert!(ThemeName::ALL.contains(&ThemeName::Nord));
+        assert!(ThemeName::ALL.contains(&ThemeName::HighContrast));
+    }
+
+    #[test]
+    fn theme_name_next_cycles_through_all() {
+        let start = ThemeName::Spotify;
+        let second = start.next();
+        let third = second.next();
+        let fourth = third.next();
+        let wrapped = fourth.next();
+
+        assert_eq!(second, ThemeName::CatppuccinMocha);
+        assert_eq!(third, ThemeName::Nord);
+        assert_eq!(fourth, ThemeName::HighContrast);
+        assert_eq!(wrapped, ThemeName::Spotify); // wraps
+    }
+
+    #[test]
+    fn theme_name_display_names_are_readable() {
+        assert_eq!(ThemeName::Spotify.display_name(), "Spotify");
+        assert_eq!(
+            ThemeName::CatppuccinMocha.display_name(),
+            "Catppuccin Mocha"
+        );
+        assert_eq!(ThemeName::Nord.display_name(), "Nord");
+        assert_eq!(ThemeName::HighContrast.display_name(), "High Contrast");
+    }
+
+    #[test]
+    fn theme_name_display_matches_display_name() {
+        for &name in ThemeName::ALL {
+            assert_eq!(format!("{name}"), name.display_name());
+        }
+    }
+
+    #[test]
+    fn from_name_matches_constructors() {
+        assert_eq!(Theme::from_name(ThemeName::Spotify), Theme::spotify());
+        assert_eq!(
+            Theme::from_name(ThemeName::CatppuccinMocha),
+            Theme::catppuccin_mocha()
+        );
+        assert_eq!(Theme::from_name(ThemeName::Nord), Theme::nord());
+        assert_eq!(
+            Theme::from_name(ThemeName::HighContrast),
+            Theme::high_contrast()
+        );
     }
 
     /// Verify that the five foreground levels strictly descend in brightness.
