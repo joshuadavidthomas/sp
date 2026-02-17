@@ -27,8 +27,8 @@ const GLYPH_GAP: u16 = 1;
 /// A glyph bitmap with its width.
 struct Glyph {
     /// Pixel rows (5 of them). Bits are MSB-first: for a 3-wide glyph,
-    /// bit 2 = left, bit 1 = center, bit 0 = right. For a 4-wide glyph,
-    /// bit 3 = leftmost, bit 0 = rightmost.
+    /// bit 2 = left, bit 1 = center, bit 0 = right. For a 5-wide glyph,
+    /// bit 4 = leftmost, bit 0 = rightmost.
     rows: [u8; 5],
     /// Width of this glyph in pixel columns (3 or 4).
     width: u16,
@@ -96,17 +96,11 @@ fn glyph(ch: char) -> Glyph {
     }
 }
 
-/// Render big text truncated to fit within `max_width` columns.
-///
-/// If the full text is wider than `max_width`, characters are dropped
-/// from the end (no ellipsis — block glyphs don't have one).
-/// Returns the actual width rendered.
-///
-/// Uses transparent backgrounds so the big text composites cleanly over
-/// whatever is already rendered (the terminal's native background, or
-/// the theme's fill if explicitly painted earlier).
-#[allow(clippy::cast_possible_truncation)]
 /// Render big text, truncating to `max_width`.
+///
+/// Characters are dropped from the end if the full text exceeds
+/// `max_width` (no ellipsis — block glyphs don't have one).
+/// Returns the actual width rendered.
 ///
 /// Each cell is written with TRANSPARENT bg. ftui's `Buffer::set()`
 /// composites via Porter-Duff `SourceOver`, so existing backgrounds
@@ -176,7 +170,6 @@ pub(crate) fn render_truncated(
 /// Each character is its glyph width plus a 1-column gap, except the
 /// last character which has no trailing gap.
 #[must_use]
-#[allow(dead_code)]
 pub(crate) fn big_text_width(text: &str) -> u16 {
     let mut total: u16 = 0;
     let mut count = 0u16;

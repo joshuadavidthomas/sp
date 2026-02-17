@@ -31,11 +31,14 @@
 //! │          (dimmed album art)            │
 //! │                                        │
 //! │       T R A C K  N A M E              │
-//! │       Artist · Album                  │
+//! │       Artist Name                     │
+//! │       Album Name                      │
 //! │                                        │
 //! │       ━━━━━━━━━●━━━━━━━━━━━           │
 //! │       1:23              3:45          │
 //! │          ⟨⟨    ▶    ⟩⟩                │
+//! │                                        │
+//! │  ▓▓▒░░▓▓▒░░▓▓▒░░▓▓▒░░▓▓▒░░▓▓▒░░     │
 //! └────────────────────────────────────────┘
 //! ```
 
@@ -239,9 +242,8 @@ fn render_stacked(
 /// Immersive layout: full-screen album art background with dimmed overlay.
 ///
 /// Art fills the entire area, dimmed for readability. Metadata is
-/// rendered directly on top by writing only fg/char into cells while
-/// preserving the dimmed art as the cell background. No spectrum,
-/// no playback bar — maximum whitespace, dramatic.
+/// centered vertically with text composited over the dimmed art.
+/// Spectrum fills the remaining space below controls, full width.
 #[allow(clippy::too_many_arguments)]
 fn render_immersive(
     state: &PlayState,
@@ -683,9 +685,7 @@ fn render_time_labels(
 /// ⟨⟨    ▶    ⟩⟩         vol 75  shuffle  repeat all
 /// ```
 ///
-/// The play/pause icon is centered between the skip glyphs.
-/// `▶` is 1 cell wide, `⏸` is 2 cells wide — padding adjusts
-/// to keep the icon visually centered.
+/// The play/pause icon (`▶`/`‖`) is centered between the skip glyphs.
 fn render_controls(state: &PlayState, theme: &Theme, area: Rect, frame: &mut Frame) {
     if area.is_empty() {
         return;
