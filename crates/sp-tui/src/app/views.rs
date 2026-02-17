@@ -361,17 +361,11 @@ impl TuiApp {
     }
 
     fn render_library_tracks(&self, area: Rect, frame: &mut Frame) {
-        if self.library_tracks.is_empty() {
-            let msg = match self.library_view {
-                LibraryView::SavedTracks => "No saved tracks",
-                LibraryView::AlbumTracks { .. } | LibraryView::PlaylistTracks { .. } => "No tracks",
-                _ => "No items",
-            };
-            Paragraph::new(msg)
-                .style(self.theme.muted())
-                .render(area, frame);
-            return;
-        }
+        let empty_msg = match self.library_view {
+            LibraryView::SavedTracks => "No saved tracks",
+            LibraryView::AlbumTracks { .. } | LibraryView::PlaylistTracks { .. } => "No tracks",
+            _ => "No items",
+        };
 
         let items: Vec<ListItem> = self
             .library_tracks
@@ -386,46 +380,24 @@ impl TuiApp {
             })
             .collect();
 
-        let list = List::new(items)
-            .style(self.theme.list_normal())
-            .highlight_style(self.theme.list_selected())
-            .highlight_symbol("▶ ");
-
-        #[allow(clippy::cast_possible_truncation)]
-        if self.library_tracks.len() < self.library_tracks_total as usize {
-            let split = Flex::vertical()
-                .constraints([Constraint::Min(1), Constraint::Fixed(1)])
-                .split(area);
-
-            let mut state = self.library_tracks_list_state.clone();
-            StatefulWidget::render(&list, split[0], frame, &mut state);
-
-            let info = format!(
-                "Showing {}/{} — scroll down to load more",
-                self.library_tracks.len(),
-                self.library_tracks_total
-            );
-            Paragraph::new(info)
-                .style(self.theme.muted())
-                .render(split[1], frame);
-        } else {
-            let mut state = self.library_tracks_list_state.clone();
-            StatefulWidget::render(&list, area, frame, &mut state);
-        }
+        render_paginated_list(
+            &items,
+            empty_msg,
+            self.library_tracks.len(),
+            self.library_tracks_total,
+            &self.library_tracks_list_state,
+            &self.theme,
+            area,
+            frame,
+        );
     }
 
     fn render_library_albums(&self, area: Rect, frame: &mut Frame) {
-        if self.library_albums.is_empty() {
-            let msg = match self.library_view {
-                LibraryView::SavedAlbums => "No saved albums",
-                LibraryView::ArtistAlbums { .. } => "No albums",
-                _ => "No items",
-            };
-            Paragraph::new(msg)
-                .style(self.theme.muted())
-                .render(area, frame);
-            return;
-        }
+        let empty_msg = match self.library_view {
+            LibraryView::SavedAlbums => "No saved albums",
+            LibraryView::ArtistAlbums { .. } => "No albums",
+            _ => "No items",
+        };
 
         let items: Vec<ListItem> = self
             .library_albums
@@ -440,42 +412,19 @@ impl TuiApp {
             })
             .collect();
 
-        let list = List::new(items)
-            .style(self.theme.list_normal())
-            .highlight_style(self.theme.list_selected())
-            .highlight_symbol("▶ ");
-
-        #[allow(clippy::cast_possible_truncation)]
-        if self.library_albums.len() < self.library_albums_total as usize {
-            let split = Flex::vertical()
-                .constraints([Constraint::Min(1), Constraint::Fixed(1)])
-                .split(area);
-
-            let mut state = self.library_albums_list_state.clone();
-            StatefulWidget::render(&list, split[0], frame, &mut state);
-
-            let info = format!(
-                "Showing {}/{} — scroll down to load more",
-                self.library_albums.len(),
-                self.library_albums_total
-            );
-            Paragraph::new(info)
-                .style(self.theme.muted())
-                .render(split[1], frame);
-        } else {
-            let mut state = self.library_albums_list_state.clone();
-            StatefulWidget::render(&list, area, frame, &mut state);
-        }
+        render_paginated_list(
+            &items,
+            empty_msg,
+            self.library_albums.len(),
+            self.library_albums_total,
+            &self.library_albums_list_state,
+            &self.theme,
+            area,
+            frame,
+        );
     }
 
     fn render_library_playlists(&self, area: Rect, frame: &mut Frame) {
-        if self.library_playlists.is_empty() {
-            Paragraph::new("No saved playlists")
-                .style(self.theme.muted())
-                .render(area, frame);
-            return;
-        }
-
         let items: Vec<ListItem> = self
             .library_playlists
             .iter()
@@ -485,32 +434,16 @@ impl TuiApp {
             })
             .collect();
 
-        let list = List::new(items)
-            .style(self.theme.list_normal())
-            .highlight_style(self.theme.list_selected())
-            .highlight_symbol("▶ ");
-
-        #[allow(clippy::cast_possible_truncation)]
-        if self.library_playlists.len() < self.library_playlists_total as usize {
-            let split = Flex::vertical()
-                .constraints([Constraint::Min(1), Constraint::Fixed(1)])
-                .split(area);
-
-            let mut state = self.library_playlists_list_state.clone();
-            StatefulWidget::render(&list, split[0], frame, &mut state);
-
-            let info = format!(
-                "Showing {}/{} — scroll down to load more",
-                self.library_playlists.len(),
-                self.library_playlists_total
-            );
-            Paragraph::new(info)
-                .style(self.theme.muted())
-                .render(split[1], frame);
-        } else {
-            let mut state = self.library_playlists_list_state.clone();
-            StatefulWidget::render(&list, area, frame, &mut state);
-        }
+        render_paginated_list(
+            &items,
+            "No saved playlists",
+            self.library_playlists.len(),
+            self.library_playlists_total,
+            &self.library_playlists_list_state,
+            &self.theme,
+            area,
+            frame,
+        );
     }
 
     fn render_too_small(&self, area: Rect, frame: &mut Frame) {
@@ -740,6 +673,50 @@ impl TuiApp {
                 );
             }
         }
+    }
+}
+
+/// Render a list with optional pagination footer.
+///
+/// Shared by all library sub-views (tracks, albums, playlists).
+#[allow(clippy::cast_possible_truncation, clippy::too_many_arguments)]
+fn render_paginated_list(
+    items: &[ListItem],
+    empty_msg: &str,
+    loaded: usize,
+    total: u32,
+    list_state: &ListState,
+    theme: &theme::Theme,
+    area: Rect,
+    frame: &mut Frame,
+) {
+    if items.is_empty() {
+        Paragraph::new(empty_msg)
+            .style(theme.muted())
+            .render(area, frame);
+        return;
+    }
+
+    let list = List::new(items.to_vec())
+        .style(theme.list_normal())
+        .highlight_style(theme.list_selected())
+        .highlight_symbol("▶ ");
+
+    if loaded < total as usize {
+        let split = Flex::vertical()
+            .constraints([Constraint::Min(1), Constraint::Fixed(1)])
+            .split(area);
+
+        let mut state = list_state.clone();
+        StatefulWidget::render(&list, split[0], frame, &mut state);
+
+        let info = format!("Showing {loaded}/{total} — scroll down to load more");
+        Paragraph::new(info)
+            .style(theme.muted())
+            .render(split[1], frame);
+    } else {
+        let mut state = list_state.clone();
+        StatefulWidget::render(&list, area, frame, &mut state);
     }
 }
 

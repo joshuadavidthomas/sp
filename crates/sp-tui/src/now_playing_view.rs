@@ -345,10 +345,8 @@ fn render_hero_progress(
     let elapsed_str = format_duration(display_progress);
     let total_str = format_duration(total);
 
-    #[allow(clippy::cast_possible_truncation)]
-    let elapsed_w = (elapsed_str.len() + 1) as u16; // + space
-    #[allow(clippy::cast_possible_truncation)]
-    let total_w = (total_str.len() + 1) as u16; // + space
+    let elapsed_w = crate::widgets::text_width(elapsed_str.len() + 1); // + space
+    let total_w = crate::widgets::text_width(total_str.len() + 1); // + space
 
     if area.width < elapsed_w + total_w + 8 {
         let label = format!("{elapsed_str} / {total_str}");

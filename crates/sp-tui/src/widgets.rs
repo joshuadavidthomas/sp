@@ -47,6 +47,14 @@ pub(crate) fn inset(area: Rect, top: u16, right: u16, bottom: u16, left: u16) ->
     )
 }
 
+/// Truncate a `usize` to `u16`, saturating at `u16::MAX`.
+///
+/// Used for text widths that are always small but come from `str::len()`.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn text_width(len: usize) -> u16 {
+    len.min(usize::from(u16::MAX)) as u16
+}
+
 /// Dim a color by a factor (0.0 = black, 1.0 = unchanged).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(crate) fn dim_color(c: PackedRgba, factor: f64) -> PackedRgba {
