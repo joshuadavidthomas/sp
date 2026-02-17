@@ -299,30 +299,15 @@ fn render_immersive(
     };
     let spacer_sm = u16::from(area.height >= 16);
 
-    // Show spectrum when there's enough vertical space.
     let has_visible_spectrum = spectrum.bands.iter().any(|&v| v > 0.001);
-    let show_spectrum = has_visible_spectrum && area.height >= 20;
-    let spectrum_h: u16 = if show_spectrum {
-        (area.height / 4).clamp(3, 8)
-    } else {
-        0
-    };
 
-    // Center metadata only — spectrum is anchored to the bottom.
+    // Center metadata vertically in the full area.
     let meta_h = title_h + spacer_lg + 1 + 1 + spacer_lg + 1 + 1 + spacer_sm + 1;
     let bar_w = area.width.min(60);
     let bar_x = area.x + (area.width.saturating_sub(bar_w)) / 2;
+    let start_y = area.y + area.height.saturating_sub(meta_h) / 2;
 
-    // Reserve space for spectrum at the bottom if present.
-    let meta_ceiling = if show_spectrum {
-        area.bottom().saturating_sub(spectrum_h + spacer_lg)
-    } else {
-        area.bottom()
-    };
-    let meta_space = meta_ceiling.saturating_sub(area.y);
-    let start_y = area.y + meta_space.saturating_sub(meta_h) / 2;
-
-    render_immersive_content(
+    let cy = render_immersive_content(
         state,
         display_progress,
         theme,
@@ -337,14 +322,15 @@ fn render_immersive(
         frame,
     );
 
-    // Spectrum anchored to the bottom, centered.
-    if show_spectrum {
-        let sy = area.bottom().saturating_sub(spectrum_h);
-        if spectrum_h >= 2 {
+    // Spectrum fills from below controls to the bottom, full width.
+    if has_visible_spectrum && cy + 1 < area.bottom() {
+        let sy = cy + spacer_sm;
+        let sh = area.bottom().saturating_sub(sy);
+        if sh >= 2 {
             render_spectrum(
                 spectrum,
                 theme,
-                Rect::new(bar_x, sy, bar_w, spectrum_h),
+                Rect::new(area.x, sy, area.width, sh),
                 frame,
             );
         }
