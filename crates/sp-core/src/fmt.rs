@@ -33,9 +33,8 @@ pub fn format_duration(d: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::ArtistId;
-
     use super::*;
+    use crate::ArtistId;
 
     #[test]
     fn format_duration_zero() {
