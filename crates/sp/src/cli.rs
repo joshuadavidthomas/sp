@@ -7,10 +7,6 @@ pub struct Cli {
     /// Subcommand to run. If omitted, launches the TUI.
     #[command(subcommand)]
     pub command: Option<Command>,
-
-    /// Run TUI in fullscreen mode (alternate screen buffer).
-    #[arg(long, global = true)]
-    pub fullscreen: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -186,14 +182,6 @@ mod tests {
     fn no_subcommand_launches_tui() {
         let cli = Cli::try_parse_from(["sp"]).unwrap();
         assert!(cli.command.is_none());
-        assert!(!cli.fullscreen);
-    }
-
-    #[test]
-    fn fullscreen_flag() {
-        let cli = Cli::try_parse_from(["sp", "--fullscreen"]).unwrap();
-        assert!(cli.command.is_none());
-        assert!(cli.fullscreen);
     }
 
     #[test]

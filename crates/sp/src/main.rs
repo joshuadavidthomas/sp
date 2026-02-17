@@ -19,13 +19,13 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        None => launch_tui(cli.fullscreen),
+        None => launch_tui(),
         Some(command) => run_command(command),
     }
 }
 
 /// Launch the TUI as the default action.
-fn launch_tui(_fullscreen: bool) -> Result<()> {
+fn launch_tui() -> Result<()> {
     let runtime = RuntimePaths::resolve()?;
     let config_dir = paths::config_dir()?;
     sp_tui::run_fullscreen(runtime.socket, Some(config_dir))?;
