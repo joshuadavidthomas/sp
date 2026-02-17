@@ -15,10 +15,10 @@ use super::AlbumArt;
 
 /// Target dimension for decoded album art (square).
 ///
-/// Terminal art at `HalfBlock` resolution doesn't benefit from higher
-/// resolution — a 40-column art area is only 40×80 pixels. 64×64 is
-/// more than enough and keeps memory at ~12KB per image.
-const TARGET_SIZE: u32 = 64;
+/// On a 200-col terminal with 40% art area, the `HalfBlock` pixel grid
+/// is ~80×80. 128×128 gives comfortable headroom for bilinear sampling
+/// without upscaling artifacts, at only ~48KB per image.
+const TARGET_SIZE: u32 = 128;
 
 /// Errors that can occur during album art fetching and decoding.
 #[derive(Debug, thiserror::Error)]
@@ -38,23 +38,22 @@ pub enum FetchError {
 
 /// Pick the best image URL from a list of Spotify image URLs.
 ///
-/// Spotify provides multiple sizes (typically 640px, 300px, 64px).
-/// The URLs are ordered largest-first. We want ~300px as a good source
-/// for resizing to 64×64 — large enough for quality, small enough for
-/// fast download.
+/// Spotify provides multiple sizes (typically 640px, 300px, 64px),
+/// ordered largest-first. We pick the 300px version if available — the
+/// 640px source is overkill for 128×128 decode and wastes bandwidth.
+/// Falls back to the largest available.
 ///
 /// Returns `None` if the list is empty.
 #[must_use]
 pub fn pick_image_url(images: &[String]) -> Option<&str> {
-    match images.len() {
-        0 => None,
-        1 => Some(&images[0]),
-        // Spotify typically gives [640, 300, 64]. Pick the middle one.
-        // If there are only 2, pick the smaller (index 1) — closer to
-        // our target than the 640px version.
-        2 => Some(&images[1]),
-        _ => Some(&images[images.len() / 2]),
+    if images.is_empty() {
+        return None;
     }
+    // Spotify typically provides [640, 300, 64], ordered largest-first.
+    // Pick index 1 (300px) when available — good source for 128×128 decode
+    // without the bandwidth cost of 640px. Fall back to first if only one.
+    let idx = usize::from(images.len() >= 2);
+    Some(&images[idx])
 }
 
 /// Fetch and decode album art from a URL.
@@ -94,7 +93,7 @@ pub fn decode_and_resize(bytes: &[u8]) -> Result<AlbumArt, FetchError> {
         .decode()
         .map_err(|source| FetchError::Decode { source })?;
 
-    let resized = img.resize_exact(TARGET_SIZE, TARGET_SIZE, FilterType::Triangle);
+    let resized = img.resize_exact(TARGET_SIZE, TARGET_SIZE, FilterType::Lanczos3);
 
     let rgb = resized.into_rgb8();
     let (width, height) = rgb.dimensions();
@@ -189,12 +188,13 @@ mod tests {
     }
 
     #[test]
-    fn pick_image_url_three_picks_middle() {
+    fn pick_image_url_three_picks_300px() {
         let urls = vec![
             "https://example.com/640.jpg".to_string(),
             "https://example.com/300.jpg".to_string(),
             "https://example.com/64.jpg".to_string(),
         ];
+        // Picks index 1 (300px) — good source for 128×128 decode
         assert_eq!(pick_image_url(&urls), Some("https://example.com/300.jpg"));
     }
 

@@ -52,24 +52,57 @@ impl AlbumArt {
         }
     }
 
-    /// Sample a pixel at the given source coordinates using nearest-neighbor.
+    /// Sample a pixel at the given source coordinates using bilinear interpolation.
     ///
+    /// Blends the four nearest pixels weighted by fractional distance,
+    /// producing smooth gradients instead of blocky nearest-neighbor artifacts.
     /// Coordinates are clamped to image bounds.
     #[must_use]
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        clippy::cast_precision_loss
+        clippy::cast_precision_loss,
+        clippy::many_single_char_names
     )]
     pub fn sample(&self, x: f64, y: f64) -> PackedRgba {
-        let ix = (x.round() as u32).min(self.width.saturating_sub(1));
-        let iy = (y.round() as u32).min(self.height.saturating_sub(1));
-        let idx = ((iy * self.width + ix) * 3) as usize;
+        let max_x = f64::from(self.width.saturating_sub(1));
+        let max_y = f64::from(self.height.saturating_sub(1));
+        let cx = x.clamp(0.0, max_x);
+        let cy = y.clamp(0.0, max_y);
 
+        let x0 = cx.floor() as u32;
+        let y0 = cy.floor() as u32;
+        let x1 = (x0 + 1).min(self.width - 1);
+        let y1 = (y0 + 1).min(self.height - 1);
+
+        let fx = cx - cx.floor(); // fractional x (0.0–1.0)
+        let fy = cy - cy.floor(); // fractional y (0.0–1.0)
+
+        let tl = self.pixel_at(x0, y0);
+        let tr = self.pixel_at(x1, y0);
+        let bl = self.pixel_at(x0, y1);
+        let br = self.pixel_at(x1, y1);
+
+        // Bilinear blend: lerp horizontally, then vertically
+        let red = blerp(tl.0, tr.0, bl.0, br.0, fx, fy);
+        let green = blerp(tl.1, tr.1, bl.1, br.1, fx, fy);
+        let blue = blerp(tl.2, tr.2, bl.2, br.2, fx, fy);
+
+        PackedRgba::rgb(red as u8, green as u8, blue as u8)
+    }
+
+    /// Read the raw RGB triple at integer coordinates (no bounds check beyond index).
+    #[allow(clippy::cast_possible_truncation)]
+    fn pixel_at(&self, x: u32, y: u32) -> (f64, f64, f64) {
+        let idx = ((y * self.width + x) * 3) as usize;
         if idx + 2 < self.pixels.len() {
-            PackedRgba::rgb(self.pixels[idx], self.pixels[idx + 1], self.pixels[idx + 2])
+            (
+                f64::from(self.pixels[idx]),
+                f64::from(self.pixels[idx + 1]),
+                f64::from(self.pixels[idx + 2]),
+            )
         } else {
-            PackedRgba::rgb(0, 0, 0)
+            (0.0, 0.0, 0.0)
         }
     }
 
@@ -103,6 +136,15 @@ impl AlbumArt {
         let n = pixel_count as u64;
         PackedRgba::rgb((r_sum / n) as u8, (g_sum / n) as u8, (b_sum / n) as u8)
     }
+}
+
+/// Bilinear interpolation of a single channel across four corners.
+///
+/// `fx`/`fy` are the fractional position within the cell (0.0–1.0).
+fn blerp(tl: f64, tr: f64, bl: f64, br: f64, fx: f64, fy: f64) -> f64 {
+    let top = tl + (tr - tl) * fx;
+    let bot = bl + (br - bl) * fx;
+    top + (bot - top) * fy
 }
 
 /// Compute a hue seed from a string (album ID, track name, etc.).
@@ -166,12 +208,23 @@ mod tests {
         let pixels = vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128];
         let art = AlbumArt::from_rgb(pixels, 2, 2);
 
-        // Negative / out-of-bounds should clamp, not panic
+        // Negative coords clamp to (0,0) = red
         let c = art.sample(-1.0, -1.0);
-        assert_eq!(c.r(), 255); // (0,0) = red
+        assert_eq!((c.r(), c.g(), c.b()), (255, 0, 0));
 
+        // Way out-of-bounds clamps to (1,1) = gray
         let c = art.sample(100.0, 100.0);
-        assert_eq!(c.r(), 128); // (1,1) = gray
+        assert_eq!((c.r(), c.g(), c.b()), (128, 128, 128));
+    }
+
+    #[test]
+    fn album_art_bilinear_midpoint() {
+        // Uniform color → midpoint sampling returns exact color
+        let pixels = vec![80, 160, 240].repeat(4);
+        let art = AlbumArt::from_rgb(pixels, 2, 2);
+
+        let mid = art.sample(0.5, 0.5);
+        assert_eq!((mid.r(), mid.g(), mid.b()), (80, 160, 240));
     }
 
     #[test]

@@ -98,8 +98,8 @@ mod tests {
     use super::*;
 
     fn test_art() -> AlbumArt {
-        let pixels = vec![128u8; 64 * 64 * 3];
-        AlbumArt::from_rgb(pixels, 64, 64)
+        let pixels = vec![128u8; 128 * 128 * 3];
+        AlbumArt::from_rgb(pixels, 128, 128)
     }
 
     #[test]

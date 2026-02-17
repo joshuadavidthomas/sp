@@ -195,26 +195,42 @@ mod tests {
     }
 
     #[test]
-    fn render_real_art_produces_correct_colors() {
+    fn render_real_art_exact_pixels() {
         // A tiny 2×2 image: red, green, blue, white
         let pixels = vec![
-            255, 0, 0, // top-left: red
-            0, 255, 0, // top-right: green
-            0, 0, 255, // bottom-left: blue
-            255, 255, 255, // bottom-right: white
+            255, 0, 0, // (0,0): red
+            0, 255, 0, // (1,0): green
+            0, 0, 255, // (0,1): blue
+            255, 255, 255, // (1,1): white
         ];
         let art = AlbumArt::from_rgb(pixels, 2, 2);
 
-        // Sampling at center of each quadrant
-        let tl = art.sample(0.25, 0.25);
-        assert_eq!(tl.r(), 255);
-        assert_eq!(tl.g(), 0);
-        assert_eq!(tl.b(), 0);
+        // Sampling at exact integer coordinates gives exact pixel values
+        let tl = art.sample(0.0, 0.0);
+        assert_eq!((tl.r(), tl.g(), tl.b()), (255, 0, 0));
 
-        let tr = art.sample(1.75, 0.25);
-        assert_eq!(tr.r(), 0);
-        assert_eq!(tr.g(), 255);
-        assert_eq!(tr.b(), 0);
+        let tr = art.sample(1.0, 0.0);
+        assert_eq!((tr.r(), tr.g(), tr.b()), (0, 255, 0));
+    }
+
+    #[test]
+    fn render_real_art_bilinear_blending() {
+        // 2×2 image: black and white corners
+        let pixels = vec![
+            0, 0, 0, // (0,0): black
+            255, 255, 255, // (1,0): white
+            255, 255, 255, // (0,1): white
+            0, 0, 0, // (1,1): black
+        ];
+        let art = AlbumArt::from_rgb(pixels, 2, 2);
+
+        // Midpoint (0.5, 0.5) should blend to ~128 (average of all four)
+        let mid = art.sample(0.5, 0.5);
+        assert!(
+            (120..=135).contains(&mid.r()),
+            "expected ~128, got {}",
+            mid.r()
+        );
     }
 
     #[test]
