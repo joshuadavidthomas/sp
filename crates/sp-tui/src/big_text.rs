@@ -78,7 +78,7 @@ fn glyph(ch: char) -> [u8; 5] {
 /// Each character is 3 columns wide with a 1-column gap, except the
 /// last character which has no trailing gap.
 #[must_use]
-#[allow(dead_code)] // Used by tests and future callers.
+#[allow(dead_code)]
 pub(crate) fn big_text_width(text: &str) -> u16 {
     let count = text.chars().count();
     if count == 0 {
@@ -88,58 +88,6 @@ pub(crate) fn big_text_width(text: &str) -> u16 {
     let w = (count as u16) * GLYPH_ADVANCE;
     // Remove the trailing gap from the last character.
     w.saturating_sub(1)
-}
-
-/// Render big text at `(x, y)` using half-block characters.
-///
-/// Writes directly to the frame buffer. The text occupies
-/// [`BIG_TEXT_HEIGHT`] terminal rows and [`big_text_width`]`(text)` columns.
-///
-/// `bg` is the background color behind the glyphs.
-#[allow(dead_code, clippy::cast_possible_truncation)]
-pub(crate) fn render(
-    text: &str,
-    x: u16,
-    y: u16,
-    fg: PackedRgba,
-    bg: PackedRgba,
-    frame: &mut Frame,
-) {
-    let mut cx = x;
-    for ch in text.chars() {
-        let g = glyph(ch);
-        // 5 pixel rows → 3 terminal rows (row pairs: 0+1, 2+3, 4+blank)
-        for term_row in 0..BIG_TEXT_HEIGHT {
-            let top_row = (term_row * 2) as usize;
-            let bot_row = top_row + 1;
-            for col in 0..3_u16 {
-                let bit = 0b100 >> col;
-                let top_on = g.get(top_row).is_some_and(|r| r & bit != 0);
-                let bot_on = g.get(bot_row).is_some_and(|r| r & bit != 0);
-
-                let cell_x = cx + col;
-                let cell_y = y + term_row;
-
-                // Bounds check — don't write outside the frame.
-                if cell_x >= frame.width() || cell_y >= frame.height() {
-                    continue;
-                }
-
-                let (ch_out, fg_out, bg_out) = match (top_on, bot_on) {
-                    (true, true) => ('█', fg, bg),
-                    (true, false) => ('▀', fg, bg),
-                    (false, true) => ('▄', fg, bg),
-                    (false, false) => (' ', bg, bg),
-                };
-                frame.buffer.set(
-                    cell_x,
-                    cell_y,
-                    Cell::from_char(ch_out).with_fg(fg_out).with_bg(bg_out),
-                );
-            }
-        }
-        cx += GLYPH_ADVANCE;
-    }
 }
 
 /// Render big text truncated to fit within `max_width` columns.
@@ -194,7 +142,10 @@ pub(crate) fn render_truncated(
         }
         cx += GLYPH_ADVANCE;
     }
-    cx.saturating_sub(x)
+    // Strip the trailing inter-glyph gap from the last character so the
+    // return value matches big_text_width (visual footprint, not cursor advance).
+    let advance = cx.saturating_sub(x);
+    if advance > 0 { advance - 1 } else { 0 }
 }
 
 #[cfg(test)]

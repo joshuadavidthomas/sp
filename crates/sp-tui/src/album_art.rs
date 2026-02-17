@@ -13,7 +13,6 @@ use std::cell::RefCell;
 
 use ftui::PackedRgba;
 use ftui::layout::Rect;
-use ftui::render::cell::Cell;
 use ftui::render::frame::Frame;
 use ftui::widgets::Widget;
 use ftui_extras::canvas::CanvasRef;
@@ -109,22 +108,6 @@ pub fn hue_from_str(s: &str) -> f64 {
     result
 }
 
-/// Extract the dominant color from synthetic album art for a given hue seed.
-///
-/// Returns an accent-strength color derived from the art's palette.
-/// Used for content-driven color tinting.
-#[must_use]
-#[allow(dead_code, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub(crate) fn dominant_color(hue_seed: f64) -> PackedRgba {
-    // Sample the center of the diamond region where the brightest colors are.
-    let color = sample_album_art(32.0, 32.0, hue_seed);
-    // Boost saturation slightly for accent use.
-    let r = (f64::from(color.r()) * 1.2).min(255.0) as u8;
-    let g = (f64::from(color.g()) * 1.1).min(255.0) as u8;
-    let b = (f64::from(color.b()) * 1.15).min(255.0) as u8;
-    PackedRgba::rgb(r, g, b)
-}
-
 /// Sample the synthetic album art at source coordinates (0..64).
 ///
 /// Generates a warm gradient with a diamond pattern, hue-shifted by `hue_seed`.
@@ -174,40 +157,6 @@ fn sample_album_art(sx: f64, sy: f64, hue_seed: f64) -> PackedRgba {
     PackedRgba::rgb(r as u8, g as u8, b as u8)
 }
 
-/// Fill a rectangular area with a solid background color.
-#[allow(dead_code)] // Used by future views and tests.
-pub(crate) fn fill_bg(area: Rect, frame: &mut Frame, color: PackedRgba) {
-    for y in area.y..area.bottom() {
-        for x in area.x..area.right() {
-            frame.buffer.set(x, y, Cell::from_char(' ').with_bg(color));
-        }
-    }
-}
-
-/// Dim a color by a factor (0.0 = black, 1.0 = unchanged).
-#[allow(dead_code, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub(crate) fn dim_color(c: PackedRgba, factor: f64) -> PackedRgba {
-    PackedRgba::rgba(
-        (f64::from(c.r()) * factor) as u8,
-        (f64::from(c.g()) * factor) as u8,
-        (f64::from(c.b()) * factor) as u8,
-        c.a(),
-    )
-}
-
-/// Linearly interpolate between two colors.
-#[allow(dead_code, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub(crate) fn lerp_color(a: PackedRgba, b: PackedRgba, t: f64) -> PackedRgba {
-    let t = t.clamp(0.0, 1.0);
-    let inv = 1.0 - t;
-    PackedRgba::rgba(
-        (f64::from(a.r()) * inv + f64::from(b.r()) * t).round() as u8,
-        (f64::from(a.g()) * inv + f64::from(b.g()) * t).round() as u8,
-        (f64::from(a.b()) * inv + f64::from(b.b()) * t).round() as u8,
-        (f64::from(a.a()) * inv + f64::from(b.a()) * t).round() as u8,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,65 +185,13 @@ mod tests {
     }
 
     #[test]
-    fn dominant_color_varies_with_hue() {
-        let c1 = dominant_color(0.0);
-        let c2 = dominant_color(0.5);
-        // Should produce visually different colors
-        let dr = i16::from(c1.r()) - i16::from(c2.r());
-        let dg = i16::from(c1.g()) - i16::from(c2.g());
-        let db = i16::from(c1.b()) - i16::from(c2.b());
-        let dist = (dr * dr + dg * dg + db * db) as f64;
-        assert!(dist.sqrt() > 10.0, "colors too similar: {c1:?} vs {c2:?}");
-    }
-
-    #[test]
-    fn sample_album_art_within_bounds() {
+    fn sample_album_art_no_panic_on_edge_cases() {
+        // Exercises corner coordinates and extreme hue values.
+        // The real invariant is "no panic from the floating-point arithmetic."
         for hue in [0.0, 0.25, 0.5, 0.75, 1.0] {
             for (sx, sy) in [(0.0, 0.0), (32.0, 32.0), (63.0, 63.0)] {
-                let c = sample_album_art(sx, sy, hue);
-                // All components should be valid (no overflow)
-                assert!(c.r() <= 255);
-                assert!(c.g() <= 255);
-                assert!(c.b() <= 255);
+                let _ = sample_album_art(sx, sy, hue);
             }
         }
-    }
-
-    #[test]
-    fn lerp_color_endpoints() {
-        let a = PackedRgba::rgb(0, 0, 0);
-        let b = PackedRgba::rgb(255, 255, 255);
-        let at_0 = lerp_color(a, b, 0.0);
-        let at_1 = lerp_color(a, b, 1.0);
-        assert_eq!(at_0, a);
-        assert_eq!(at_1, b);
-    }
-
-    #[test]
-    fn lerp_color_midpoint() {
-        let a = PackedRgba::rgb(0, 0, 0);
-        let b = PackedRgba::rgb(200, 100, 50);
-        let mid = lerp_color(a, b, 0.5);
-        assert_eq!(mid.r(), 100);
-        assert_eq!(mid.g(), 50);
-        assert_eq!(mid.b(), 25);
-    }
-
-    #[test]
-    fn dim_color_zero_is_black() {
-        let c = PackedRgba::rgb(200, 150, 100);
-        let dimmed = dim_color(c, 0.0);
-        assert_eq!(dimmed.r(), 0);
-        assert_eq!(dimmed.g(), 0);
-        assert_eq!(dimmed.b(), 0);
-    }
-
-    #[test]
-    fn dim_color_one_is_unchanged() {
-        let c = PackedRgba::rgb(200, 150, 100);
-        let dimmed = dim_color(c, 1.0);
-        assert_eq!(dimmed.r(), c.r());
-        assert_eq!(dimmed.g(), c.g());
-        assert_eq!(dimmed.b(), c.b());
     }
 }

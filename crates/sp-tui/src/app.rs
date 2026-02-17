@@ -37,6 +37,7 @@ use sp_core::AlbumId;
 use sp_core::ArtistId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
+use sp_core::PlaybackStatus;
 use sp_core::Playlist;
 use sp_core::PlaylistId;
 use sp_core::RepeatMode;
@@ -1496,10 +1497,10 @@ impl TuiApp {
             Some(ref state) => {
                 let mode = LayoutMode::from_width(area.width);
                 match mode {
-                    LayoutMode::Wide | LayoutMode::Medium if area.width >= 80 => {
+                    LayoutMode::Wide | LayoutMode::Medium => {
                         self.view_now_playing_side_by_side(state, area, frame);
                     }
-                    _ => {
+                    LayoutMode::Narrow => {
                         self.view_now_playing_stacked(state, area, frame);
                     }
                 }
@@ -1524,7 +1525,6 @@ impl TuiApp {
     /// Side-by-side hero layout: album art left (40%), metadata right (60%).
     ///
     /// Used for medium and wide terminals (≥80 cols).
-    #[allow(clippy::cast_possible_truncation)]
     fn view_now_playing_side_by_side(&self, state: &PlayState, area: Rect, frame: &mut Frame) {
         // Split into art (40%) and metadata (60%) columns.
         let cols = Flex::horizontal()
@@ -1547,10 +1547,11 @@ impl TuiApp {
     /// Stacked hero layout: art above, metadata below, centered.
     ///
     /// Used for narrow terminals (<80 cols) or very short terminals.
-    #[allow(clippy::cast_possible_truncation)]
     fn view_now_playing_stacked(&self, state: &PlayState, area: Rect, frame: &mut Frame) {
-        if area.height < 12 {
-            // Too short for art — just show metadata.
+        if area.height < 16 {
+            // Art + spacer + inset consumes ≥9 rows, leaving too few for
+            // metadata (title, artist, album, progress, badges, help).
+            // Below 16 rows, skip the art and give metadata all the space.
             let meta_area = inset(area, 1, 1, 1, 1);
             self.render_hero_metadata(state, meta_area, frame);
             return;
@@ -1587,7 +1588,6 @@ impl TuiApp {
     ///
     /// Contains: big title, artist, album, spacer, progress bar, status
     /// badges, spacer, spectrum, help line.
-    #[allow(clippy::cast_possible_truncation)]
     fn render_hero_metadata(&self, state: &PlayState, area: Rect, frame: &mut Frame) {
         if area.is_empty() {
             return;
@@ -2565,10 +2565,10 @@ fn render_status_badges(state: &PlayState, theme: &theme::Theme, area: Rect, fra
 
     // Playback state icon.
     match state.status {
-        sp_core::PlaybackStatus::Playing => {
+        PlaybackStatus::Playing => {
             spans.push(Span::styled("▶ Playing", theme.playing()));
         }
-        sp_core::PlaybackStatus::Paused => {
+        PlaybackStatus::Paused => {
             spans.push(Span::styled("⏸ Paused", theme.paused()));
         }
     }
