@@ -14,6 +14,8 @@ use sp_protocol::Response;
 use tokio::runtime::Handle;
 
 use crate::msg::Msg;
+use crate::widgets::album_art;
+use crate::widgets::album_art::fetch;
 
 /// Bridge between ftui's synchronous event loop and the async sp-client.
 ///
@@ -200,5 +202,60 @@ impl DaemonBridge {
                 Err(e) => Msg::CommandFailed(e.to_string()),
             },
         )
+    }
+
+    /// Create a command that fetches album art from a public CDN URL.
+    ///
+    /// Runs on a background thread. Returns [`Msg::AlbumArtLoaded`] on
+    /// success, or silently drops the result on failure (art is optional).
+    pub fn cmd_fetch_album_art(
+        album_id: AlbumId,
+        images: Vec<String>,
+        cache_dir: Option<PathBuf>,
+    ) -> Cmd<Msg> {
+        Cmd::task(move || {
+            let Some(url) = fetch::pick_image_url(&images) else {
+                return Msg::CommandOk;
+            };
+
+            // Check disk cache first
+            if let Some(ref dir) = cache_dir
+                && let Some(art) = album_art::cache::load(dir, url)
+            {
+                return Msg::AlbumArtLoaded {
+                    album_id,
+                    art: Box::new(art),
+                };
+            }
+
+            // Build a one-shot blocking HTTP client
+            let client = match reqwest::blocking::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .build()
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    tracing::debug!("failed to build HTTP client for album art: {e}");
+                    return Msg::CommandOk;
+                }
+            };
+
+            match fetch::fetch_album_art(url, &client) {
+                Ok(art) => {
+                    // Write to disk cache
+                    if let Some(ref dir) = cache_dir {
+                        album_art::cache::store(dir, url, &art);
+                    }
+                    Msg::AlbumArtLoaded {
+                        album_id,
+                        art: Box::new(art),
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!("album art fetch failed: {e}");
+                    Msg::CommandOk
+                }
+            }
+        })
     }
 }

@@ -1,160 +1,124 @@
-//! Album art rendering using half-block characters.
+//! Album art — fetching, decoding, caching, and rendering.
 //!
-//! Renders synthetic album art as a placeholder until real image fetching
-//! is implemented. Uses `HalfBlock` mode (`▀`, `▄`, `█`) for color fidelity —
-//! each terminal cell represents two vertical pixels with independent colors.
-//!
-//! The "cover" scaling algorithm maintains aspect ratio and crops excess,
-//! equivalent to CSS `object-fit: cover`. Album art is always square source
-//! material, so the renderer scales to fill the destination area completely
-//! and center-crops the overflow axis.
+//! Real album art is fetched from public Spotify CDN URLs, decoded to
+//! RGB pixels, and rendered with half-block characters. Until the real
+//! image arrives, a procedural placeholder is shown (hue-shifted per album).
 
-use std::cell::RefCell;
+pub(crate) mod cache;
+pub(crate) mod fetch;
+mod render;
 
 use ftui::PackedRgba;
-use ftui::layout::Rect;
-use ftui::render::frame::Frame;
-use ftui::widgets::Widget;
-use ftui_extras::canvas::CanvasRef;
-use ftui_extras::canvas::Mode;
-use ftui_extras::canvas::Painter;
 
-/// Source image size for the synthetic album art (square).
-const ART_SOURCE_SIZE: u16 = 64;
+pub(crate) use self::render::ArtRenderer;
 
-/// Reusable painter for album art rendering.
+/// Decoded album art — raw RGB pixel buffer with dimensions.
 ///
-/// Wrapped in `RefCell` because `view()` takes `&self` but the painter
-/// needs mutable access to clear and redraw each frame.
-pub struct ArtRenderer {
-    painter: RefCell<Painter>,
+/// Created by [`fetch::decode_and_resize`] or [`AlbumArt::from_rgb`].
+/// Passed to [`ArtRenderer::render_cover`] for terminal rendering.
+#[derive(Debug, Clone)]
+pub struct AlbumArt {
+    /// Raw RGB pixels, row-major, 3 bytes per pixel (R, G, B).
+    pub(crate) pixels: Vec<u8>,
+    /// Image width in pixels.
+    pub(crate) width: u32,
+    /// Image height in pixels.
+    pub(crate) height: u32,
 }
 
-impl ArtRenderer {
-    /// Create a new art renderer.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            painter: RefCell::new(Painter::new(1, 1, Mode::HalfBlock)),
-        }
-    }
-
-    /// Render album art filling the given area with "cover" scaling.
+impl AlbumArt {
+    /// Create from raw RGB pixel data.
     ///
-    /// The `hue_seed` value (0.0–1.0) shifts the color palette so each
-    /// album has a visually distinct look. Pass a hash of the album ID
-    /// or track name.
-    pub fn render_cover(&self, area: Rect, hue_seed: f64, frame: &mut Frame) {
-        if area.is_empty() {
-            return;
+    /// `pixels` must be exactly `width * height * 3` bytes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `pixels.len() != width * height * 3`.
+    #[must_use]
+    pub fn from_rgb(pixels: Vec<u8>, width: u32, height: u32) -> Self {
+        assert_eq!(
+            pixels.len(),
+            (width * height * 3) as usize,
+            "pixel buffer size mismatch: expected {}×{}×3 = {}, got {}",
+            width,
+            height,
+            width * height * 3,
+            pixels.len(),
+        );
+        Self {
+            pixels,
+            width,
+            height,
         }
-
-        let mut painter = self.painter.borrow_mut();
-        painter.ensure_for_area(area, Mode::HalfBlock);
-        painter.clear();
-
-        // HalfBlock pixel dimensions: 1 col per cell, 2 rows per cell
-        let px_w = area.width;
-        let px_h = area.height * 2;
-
-        // Cover scaling: find the scale factor that fills the target area
-        // completely, then center-crop the source.
-        let scale_x = f64::from(ART_SOURCE_SIZE) / f64::from(px_w).max(1.0);
-        let scale_y = f64::from(ART_SOURCE_SIZE) / f64::from(px_h).max(1.0);
-        // Use the smaller scale so the image overflows (cover), not underflows (contain)
-        let scale = scale_x.min(scale_y);
-
-        // How much of the source image is visible at this scale
-        let visible_src_w = f64::from(px_w) * scale;
-        let visible_src_h = f64::from(px_h) * scale;
-
-        // Center crop offset into the source
-        let src_offset_x = (f64::from(ART_SOURCE_SIZE) - visible_src_w) / 2.0;
-        let src_offset_y = (f64::from(ART_SOURCE_SIZE) - visible_src_h) / 2.0;
-
-        for py in 0..i32::from(px_h) {
-            for px in 0..i32::from(px_w) {
-                let src_x = src_offset_x + f64::from(px) * scale;
-                let src_y = src_offset_y + f64::from(py) * scale;
-                let color = sample_album_art(src_x, src_y, hue_seed);
-                painter.point_colored(px, py, color);
-            }
-        }
-
-        CanvasRef::from_painter(&painter).render(area, frame);
     }
-}
 
-impl Default for ArtRenderer {
-    fn default() -> Self {
-        Self::new()
+    /// Sample a pixel at the given source coordinates using nearest-neighbor.
+    ///
+    /// Coordinates are clamped to image bounds.
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    pub fn sample(&self, x: f64, y: f64) -> PackedRgba {
+        let ix = (x.round() as u32).min(self.width.saturating_sub(1));
+        let iy = (y.round() as u32).min(self.height.saturating_sub(1));
+        let idx = ((iy * self.width + ix) * 3) as usize;
+
+        if idx + 2 < self.pixels.len() {
+            PackedRgba::rgb(self.pixels[idx], self.pixels[idx + 1], self.pixels[idx + 2])
+        } else {
+            PackedRgba::rgb(0, 0, 0)
+        }
+    }
+
+    /// Compute the dominant color by averaging all pixels.
+    ///
+    /// Returns a simple mean of all RGB values — fast and sufficient
+    /// for tinting the UI based on album art colors.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn dominant_color(&self) -> PackedRgba {
+        if self.pixels.is_empty() {
+            return PackedRgba::rgb(128, 128, 128);
+        }
+
+        let pixel_count = self.pixels.len() / 3;
+        if pixel_count == 0 {
+            return PackedRgba::rgb(128, 128, 128);
+        }
+
+        let (r_sum, g_sum, b_sum) =
+            self.pixels
+                .chunks_exact(3)
+                .fold((0u64, 0u64, 0u64), |(r, g, b), px| {
+                    (
+                        r + u64::from(px[0]),
+                        g + u64::from(px[1]),
+                        b + u64::from(px[2]),
+                    )
+                });
+
+        let n = pixel_count as u64;
+        PackedRgba::rgb((r_sum / n) as u8, (g_sum / n) as u8, (b_sum / n) as u8)
     }
 }
 
 /// Compute a hue seed from a string (album ID, track name, etc.).
 ///
-/// Returns a value in 0.0–1.0 suitable for [`ArtRenderer::render_cover`].
+/// Returns a value in 0.0–1.0 suitable for the procedural art fallback.
 #[must_use]
 pub fn hue_from_str(s: &str) -> f64 {
-    // Simple hash-to-float: FNV-1a inspired, fast and well-distributed.
+    // FNV-1a inspired hash → 0.0–1.0 range.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in s.as_bytes() {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    // Map to 0.0–1.0. The modulo result fits in u32, so no precision loss.
     #[allow(clippy::cast_precision_loss)]
     let result = (hash % 1000) as f64 / 1000.0;
     result
-}
-
-/// Sample the synthetic album art at source coordinates (0..64).
-///
-/// Generates a warm gradient with a diamond pattern, hue-shifted by `hue_seed`.
-/// Stands in for real album art until image fetching is implemented.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn sample_album_art(sx: f64, sy: f64, hue_seed: f64) -> PackedRgba {
-    let size = f64::from(ART_SOURCE_SIZE);
-    let fx = (sx / size).clamp(0.0, 1.0);
-    let fy = (sy / size).clamp(0.0, 1.0);
-
-    // Hue rotation — shift the base palette
-    let hue = hue_seed * std::f64::consts::TAU;
-    let (hsin, hcos) = hue.sin_cos();
-
-    // Base gradient with hue variation
-    let base_r = 40.0 + fx * 80.0 + fy * 60.0;
-    let base_g = 20.0 + fx * 40.0 + fy * 30.0;
-    let base_b = 15.0 + fx * 20.0;
-
-    // Apply hue rotation (simplified — rotate in RGB space)
-    let mut r = base_r + hsin * 40.0 + hcos * 20.0;
-    let mut g = base_g + hcos * 30.0 - hsin * 10.0;
-    let mut b = base_b - hcos * 15.0 + hsin * 30.0;
-
-    // Diamond pattern in center
-    let cx = (fx - 0.5).abs();
-    let cy = (fy - 0.5).abs();
-    let diamond = cx + cy;
-
-    if diamond < 0.25 {
-        let t = 1.0 - diamond / 0.25;
-        r = (r + t * (140.0 + hcos * 40.0)).min(255.0);
-        g = (g + t * (100.0 + hsin * 40.0)).min(255.0);
-        b = (b + t * (40.0 - hsin * 20.0 + hcos * 40.0)).min(255.0);
-    } else if diamond < 0.35 {
-        let t = 1.0 - (diamond - 0.25) / 0.1;
-        r = (r + t * (80.0 + hcos * 30.0)).min(255.0);
-        g = (g + t * (60.0 + hsin * 30.0)).min(255.0);
-        b = (b + t * (50.0 + hcos * 20.0)).min(255.0);
-    }
-
-    // Clamp to valid range
-    r = r.clamp(0.0, 255.0);
-    g = g.clamp(0.0, 255.0);
-    b = b.clamp(0.0, 255.0);
-
-    PackedRgba::rgb(r as u8, g as u8, b as u8)
 }
 
 #[cfg(test)]
@@ -172,7 +136,6 @@ mod tests {
     fn hue_from_str_different_inputs() {
         let h1 = hue_from_str("album-1");
         let h2 = hue_from_str("album-2");
-        // Different inputs should produce different hues (not guaranteed but very likely)
         assert!((h1 - h2).abs() > f64::EPSILON);
     }
 
@@ -185,13 +148,57 @@ mod tests {
     }
 
     #[test]
-    fn sample_album_art_no_panic_on_edge_cases() {
-        // Exercises corner coordinates and extreme hue values.
-        // The real invariant is "no panic from the floating-point arithmetic."
-        for hue in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            for (sx, sy) in [(0.0, 0.0), (32.0, 32.0), (63.0, 63.0)] {
-                let _ = sample_album_art(sx, sy, hue);
-            }
+    fn album_art_from_rgb_valid() {
+        let pixels = vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128];
+        let art = AlbumArt::from_rgb(pixels, 2, 2);
+        assert_eq!(art.width, 2);
+        assert_eq!(art.height, 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "pixel buffer size mismatch")]
+    fn album_art_from_rgb_wrong_size_panics() {
+        let _ = AlbumArt::from_rgb(vec![0; 10], 2, 2);
+    }
+
+    #[test]
+    fn album_art_sample_clamps_to_bounds() {
+        let pixels = vec![255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128];
+        let art = AlbumArt::from_rgb(pixels, 2, 2);
+
+        // Negative / out-of-bounds should clamp, not panic
+        let c = art.sample(-1.0, -1.0);
+        assert_eq!(c.r(), 255); // (0,0) = red
+
+        let c = art.sample(100.0, 100.0);
+        assert_eq!(c.r(), 128); // (1,1) = gray
+    }
+
+    #[test]
+    fn dominant_color_uniform_image() {
+        // All pixels are the same color
+        let pixels = vec![100, 150, 200].repeat(16);
+        let art = AlbumArt::from_rgb(pixels, 4, 4);
+        let dc = art.dominant_color();
+        assert_eq!(dc.r(), 100);
+        assert_eq!(dc.g(), 150);
+        assert_eq!(dc.b(), 200);
+    }
+
+    #[test]
+    fn dominant_color_mixed() {
+        // Half red, half blue → average is (127, 0, 127) roughly
+        let mut pixels = Vec::new();
+        for _ in 0..2 {
+            pixels.extend_from_slice(&[255, 0, 0]);
         }
+        for _ in 0..2 {
+            pixels.extend_from_slice(&[0, 0, 255]);
+        }
+        let art = AlbumArt::from_rgb(pixels, 2, 2);
+        let dc = art.dominant_color();
+        assert_eq!(dc.r(), 127);
+        assert_eq!(dc.g(), 0);
+        assert_eq!(dc.b(), 127);
     }
 }

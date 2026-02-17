@@ -146,8 +146,13 @@ impl TuiApp {
 
     pub(super) fn update_common(&mut self, msg: Msg) -> Cmd<Msg> {
         match msg {
-            Msg::StateChanged(state) | Msg::GotState(state) => {
-                self.apply_state(*state);
+            Msg::StateChanged(state) | Msg::GotState(state) => self.apply_state(*state),
+            Msg::AlbumArtLoaded { album_id, art } => {
+                // Only apply if we're still on the same album (user may
+                // have skipped tracks while the fetch was in-flight).
+                if self.art_album_id.as_ref() == Some(&album_id) {
+                    self.current_art = Some(*art);
+                }
                 Cmd::none()
             }
             Msg::DaemonShutdown => {

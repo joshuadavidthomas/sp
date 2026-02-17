@@ -20,6 +20,7 @@ use ftui::widgets::list::ListState;
 use ftui_extras::canvas::Mode;
 use ftui_extras::canvas::Painter;
 use sp_core::Album;
+use sp_core::AlbumId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
 use sp_core::RepeatMode;
@@ -32,6 +33,7 @@ use crate::bridge::DaemonBridge;
 use crate::msg::Msg;
 use crate::subscription::DaemonEventSub;
 use crate::theme;
+use crate::widgets::album_art::AlbumArt;
 use crate::widgets::album_art::ArtRenderer;
 
 /// Which top-level view the TUI is showing.
@@ -203,6 +205,8 @@ pub struct TuiApp {
     spectrum_colors: Vec<ftui::PackedRgba>,
     spectrum_painter: RefCell<Painter>,
     art_renderer: ArtRenderer,
+    current_art: Option<AlbumArt>,
+    art_album_id: Option<AlbumId>,
     search_generation: u64,
     last_searched_query: String,
     show_debug: bool,
@@ -265,6 +269,8 @@ impl TuiApp {
                 .collect(),
             spectrum_painter: RefCell::new(Painter::new(0, 0, Mode::Braille)),
             art_renderer: ArtRenderer::new(),
+            current_art: None,
+            art_album_id: None,
             search_generation: 0,
             last_searched_query: String::new(),
             show_debug: false,
@@ -275,10 +281,32 @@ impl TuiApp {
         }
     }
 
-    fn apply_state(&mut self, state: PlayState) {
+    fn apply_state(&mut self, state: PlayState) -> Cmd<Msg> {
+        // Check if the album changed — triggers art fetch
+        let new_album_id = state.track.as_ref().map(|t| t.album.id.clone());
+        let album_changed = new_album_id != self.art_album_id;
+
+        let cmd = if album_changed {
+            if let Some(ref track) = state.track {
+                let images = track.album.images.clone();
+                let album_id = track.album.id.clone();
+                self.art_album_id = Some(album_id.clone());
+                self.current_art = None; // Clear stale art while fetching
+                let cache_dir = crate::widgets::album_art::cache::cache_dir();
+                DaemonBridge::cmd_fetch_album_art(album_id, images, cache_dir)
+            } else {
+                self.art_album_id = None;
+                self.current_art = None;
+                Cmd::none()
+            }
+        } else {
+            Cmd::none()
+        };
+
         self.playback = Some(state);
         self.state_received_at = Some(Instant::now());
         self.error = None;
+        cmd
     }
 
     fn display_progress(&self) -> Duration {

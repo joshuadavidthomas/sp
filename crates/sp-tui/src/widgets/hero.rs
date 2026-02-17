@@ -55,6 +55,7 @@ use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 
 use super::album_art;
+use super::album_art::AlbumArt;
 use super::album_art::ArtRenderer;
 use super::big_text;
 use crate::fmt::format_artists;
@@ -75,6 +76,8 @@ pub struct PlaybackSnapshot<'a> {
     pub error: Option<&'a str>,
     /// Locally-interpolated progress (server snapshot + elapsed wall-clock).
     pub display_progress: Duration,
+    /// Decoded album art for the current track, if available.
+    pub album_art: Option<&'a AlbumArt>,
 }
 
 /// Render the hero now-playing view.
@@ -101,6 +104,7 @@ pub fn render(
                     render_side_by_side(
                         state,
                         playback.display_progress,
+                        playback.album_art,
                         theme,
                         art_renderer,
                         spectrum,
@@ -112,6 +116,7 @@ pub fn render(
                     render_stacked(
                         state,
                         playback.display_progress,
+                        playback.album_art,
                         theme,
                         art_renderer,
                         spectrum,
@@ -141,9 +146,11 @@ fn render_empty(error: Option<&str>, theme: &Theme, area: Rect, frame: &mut Fram
 /// Side-by-side hero layout: album art left (40%), metadata right (60%).
 ///
 /// Used for medium and wide terminals (≥80 cols).
+#[allow(clippy::too_many_arguments)]
 fn render_side_by_side(
     state: &PlayState,
     display_progress: Duration,
+    art: Option<&AlbumArt>,
     theme: &Theme,
     art_renderer: &ArtRenderer,
     spectrum: &SpectrumState<'_>,
@@ -158,7 +165,7 @@ fn render_side_by_side(
         .track
         .as_ref()
         .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
-    art_renderer.render_cover(cols[0], hue, frame);
+    art_renderer.render_cover(cols[0], hue, art, frame);
 
     let meta_area = super::inset(cols[1], 2, 1, 1, 2);
     render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);
@@ -167,9 +174,11 @@ fn render_side_by_side(
 /// Stacked hero layout: art above, metadata below, centered.
 ///
 /// Used for narrow terminals (<80 cols) or very short terminals.
+#[allow(clippy::too_many_arguments)]
 fn render_stacked(
     state: &PlayState,
     display_progress: Duration,
+    art: Option<&AlbumArt>,
     theme: &Theme,
     art_renderer: &ArtRenderer,
     spectrum: &SpectrumState<'_>,
@@ -206,7 +215,7 @@ fn render_stacked(
         .track
         .as_ref()
         .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
-    art_renderer.render_cover(art_area, hue, frame);
+    art_renderer.render_cover(art_area, hue, art, frame);
 
     let meta_area = super::inset(rows[2], 1, 1, 1, 1);
     render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);

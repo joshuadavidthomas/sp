@@ -891,79 +891,79 @@ procedural placeholder until the real image arrives.
 
 #### Step 1: Image fetch and decode
 
-- [ ] Add `reqwest` and `image` to workspace deps, wire into sp-tui
-- [ ] `AlbumArt` type — holds decoded RGB pixel buffer + dimensions
-- [ ] Async fetch function: URL → HTTP GET → decode JPEG/PNG → resize
+- [x] Add `reqwest` and `image` to workspace deps, wire into sp-tui
+- [x] `AlbumArt` type — holds decoded RGB pixel buffer + dimensions
+- [x] Async fetch function: URL → HTTP GET → decode JPEG/PNG → resize
   to ~64×64 (terminal art doesn't need more) → return `AlbumArt`
-- [ ] Pick the best image URL from `Album.images` — Spotify provides
+- [x] Pick the best image URL from `Album.images` — Spotify provides
   multiple sizes (640, 300, 64); pick ~300px as a good source for
   64×64 terminal rendering
 
 ##### Step 1 Tests
 
-- [ ] Decode a known-good embedded JPEG/PNG byte slice → correct
+- [x] Decode a known-good embedded JPEG/PNG byte slice → correct
   dimensions and non-zero pixel data
-- [ ] Missing/empty images list → returns None (graceful fallback)
-- [ ] Resize to 64×64 produces correct dimensions
+- [x] Missing/empty images list → returns None (graceful fallback)
+- [x] Resize to 64×64 produces correct dimensions
 
 #### Step 2: Disk cache
 
-- [ ] Cache directory at `$XDG_CACHE_HOME/sp/art/`
-- [ ] Cache key: SHA-256 hash of the image URL → `{hash}.rgb`
-- [ ] On fetch: check cache first, skip HTTP if cached
-- [ ] On decode: write decoded pixels to cache
-- [ ] No cache eviction for now (album art is small — 64×64×3 = ~12KB
+- [x] Cache directory at `$XDG_CACHE_HOME/sp/art/`
+- [x] Cache key: FNV-1a hash of the image URL → `{hash}.rgb`
+- [x] On fetch: check cache first, skip HTTP if cached
+- [x] On decode: write decoded pixels to cache
+- [x] No cache eviction for now (album art is small — 64×64×3 = ~12KB
   per image, 1000 albums = ~12MB)
 
 ##### Step 2 Tests
 
-- [ ] Cache miss → fetches and writes to disk
-- [ ] Cache hit → reads from disk, no HTTP request
-- [ ] Corrupt cache file → re-fetches
+- [x] Cache miss → fetches and writes to disk
+- [x] Cache hit → reads from disk, no HTTP request
+- [x] Corrupt cache file → re-fetches
 
 #### Step 3: Wire into TUI
 
-- [ ] `TuiApp` state: `current_art: Option<AlbumArt>`, `art_album_id: Option<AlbumId>`
-- [ ] On `StateChanged` / `GotState`: if album ID changed, spawn
+- [x] `TuiApp` state: `current_art: Option<AlbumArt>`, `art_album_id: Option<AlbumId>`
+- [x] On `StateChanged` / `GotState`: if album ID changed, spawn
   background fetch task (`Cmd::task`)
-- [ ] New `Msg::AlbumArtLoaded(AlbumId, AlbumArt)` — stores pixels,
+- [x] New `Msg::AlbumArtLoaded(AlbumId, AlbumArt)` — stores pixels,
   triggers re-render
-- [ ] Guard: only apply if `art_album_id` still matches (user may have
+- [x] Guard: only apply if `art_album_id` still matches (user may have
   skipped tracks while fetch was in-flight)
 
 ##### Step 3 Tests
 
-- [ ] Track change triggers art fetch
-- [ ] Stale art (wrong album ID) is discarded
-- [ ] Missing art falls back to procedural placeholder
+- [x] Track change triggers art fetch
+- [x] Stale art (wrong album ID) is discarded
+- [x] Missing art falls back to procedural placeholder
 
 #### Step 4: Render real pixels
 
-- [ ] Update `ArtRenderer::render_cover` to accept `Option<&AlbumArt>`
-- [ ] When `Some(art)`: sample real RGB pixels with the existing
+- [x] Update `ArtRenderer::render_cover` to accept `Option<&AlbumArt>`
+- [x] When `Some(art)`: sample real RGB pixels with the existing
   cover-scaling algorithm (scale + center-crop already implemented)
-- [ ] When `None`: fall back to current procedural art (hue from album ID)
-- [ ] HalfBlock rendering is already correct — just swap the pixel source
+- [x] When `None`: fall back to current procedural art (hue from album ID)
+- [x] HalfBlock rendering is already correct — just swap the pixel source
 
 ##### Step 4 Tests
 
-- [ ] Renderer produces non-uniform output with real pixel data
-- [ ] Fallback to procedural art when no image available
-- [ ] Cover-scaling math unchanged (existing tests still pass)
+- [x] Renderer produces non-uniform output with real pixel data
+- [x] Fallback to procedural art when no image available
+- [x] Cover-scaling math unchanged (existing tests still pass)
 
 #### Step 5: Dominant color extraction (unblocks 4.5.1 Step 6)
 
-- [ ] Extract dominant color from decoded album art pixels — simple
+- [x] Extract dominant color from decoded album art pixels — simple
   weighted average of brightest quadrant, or basic k-means with k=2
-- [ ] Expose as `AlbumArt::dominant_color() -> PackedRgba`
-- [ ] This unblocks the deferred "content-driven color" work in 4.5.1
+- [x] Expose as `AlbumArt::dominant_color() -> PackedRgba`
+- [x] This unblocks the deferred "content-driven color" work in 4.5.1
   Step 6 and 4.5.3
 
 ##### Step 5 Tests
 
-- [ ] Pure red image → dominant color near red
-- [ ] Grayscale image → neutral dominant color
-- [ ] Dominant color is deterministic for same input
+- [x] Pure red image → dominant color near red
+- [x] Grayscale image → neutral dominant color
+- [x] Dominant color is deterministic for same input
 
 ### 4.5.4 Track lists — tables, not strings
 

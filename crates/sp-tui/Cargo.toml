@@ -17,8 +17,11 @@ sp-client = { workspace = true }
 sp-core = { workspace = true }
 sp-protocol = { workspace = true }
 
+dirs = { workspace = true }
 ftui = { workspace = true }
 ftui-extras = { workspace = true }
+image = { workspace = true }
+reqwest = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
@@ -27,3 +30,4 @@ tracing = { workspace = true }
 criterion = { workspace = true }
 ftui = { workspace = true }
 ftui-extras = { workspace = true }
+tempfile = { workspace = true }

@@ -68,6 +68,7 @@ impl TuiApp {
             state: self.playback.as_ref(),
             error: self.error.as_deref(),
             display_progress: self.display_progress(),
+            album_art: self.current_art.as_ref(),
         };
         let spectrum = hero::SpectrumState {
             bands: &self.spectrum,

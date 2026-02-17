@@ -9,6 +9,8 @@ use sp_core::SearchResults;
 use sp_core::SpectrumData;
 use sp_core::Track;
 
+use crate::widgets::album_art::AlbumArt;
+
 /// All messages that drive TUI state transitions.
 ///
 /// Each variant represents a discrete event — terminal input, daemon
@@ -122,6 +124,12 @@ pub enum Msg {
     },
     /// Received a playlist's tracks from daemon.
     GotPlaylistTracks(Vec<Track>),
+
+    /// Album art fetched and decoded for the given album.
+    AlbumArtLoaded {
+        album_id: AlbumId,
+        art: Box<AlbumArt>,
+    },
 
     // Raw terminal event — dispatched by update() based on context.
     /// A terminal event not yet interpreted as an app action.
