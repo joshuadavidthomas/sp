@@ -16,6 +16,7 @@
 mod app;
 mod bridge;
 mod error;
+mod fmt;
 mod layout;
 mod msg;
 mod now_playing_bar;

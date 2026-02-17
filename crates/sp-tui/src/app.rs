@@ -48,6 +48,8 @@ use sp_protocol::Request;
 use tokio::runtime::Handle;
 
 use crate::bridge::DaemonBridge;
+use crate::fmt::format_artists;
+use crate::fmt::format_duration;
 use crate::layout;
 use crate::layout::LayoutMode;
 use crate::msg::Msg;
@@ -2473,17 +2475,6 @@ fn usize_to_u32(val: usize) -> u32 {
     u32::try_from(val).unwrap_or(u32::MAX)
 }
 
-fn format_artists(artists: &[sp_core::Artist]) -> String {
-    if artists.is_empty() {
-        return "Unknown Artist".to_string();
-    }
-    artists
-        .iter()
-        .map(|a| a.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 fn format_device_type(dt: sp_core::DeviceType) -> &'static str {
     match dt {
         sp_core::DeviceType::Computer => "Computer",
@@ -2493,12 +2484,6 @@ fn format_device_type(dt: sp_core::DeviceType) -> &'static str {
     }
 }
 
-fn format_duration(d: Duration) -> String {
-    let total_secs = d.as_secs();
-    let mins = total_secs / 60;
-    let secs = total_secs % 60;
-    format!("{mins}:{secs:02}")
-}
 #[cfg(test)]
 mod tests {
     use std::sync::LazyLock;
@@ -2799,14 +2784,6 @@ mod tests {
         app.update(Msg::SelectPrev);
         // Should wrap to last track (index 2, skipping header at 0)
         assert_eq!(app.search_list_state.selected(), Some(2));
-    }
-
-    #[test]
-    fn format_duration_formats_correctly() {
-        assert_eq!(format_duration(Duration::from_secs(0)), "0:00");
-        assert_eq!(format_duration(Duration::from_secs(5)), "0:05");
-        assert_eq!(format_duration(Duration::from_secs(65)), "1:05");
-        assert_eq!(format_duration(Duration::from_secs(3661)), "61:01");
     }
 
     #[test]

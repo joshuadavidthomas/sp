@@ -35,6 +35,8 @@ use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 
+use crate::fmt::format_artists;
+use crate::fmt::format_duration;
 use crate::layout::LayoutMode;
 use crate::theme::Theme;
 
@@ -199,7 +201,7 @@ fn render_progress_row(
     }
 
     let total = state.track.as_ref().map_or(Duration::ZERO, |t| t.duration);
-    let ratio = if total.as_secs() == 0 {
+    let ratio = if total.is_zero() {
         0.0
     } else {
         (display_progress.as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0)
@@ -306,24 +308,6 @@ fn write_spans_right(frame: &mut Frame, spans: &[Span<'_>], area: Rect) {
     }
 }
 
-fn format_artists(artists: &[sp_core::Artist]) -> String {
-    if artists.is_empty() {
-        return "Unknown Artist".to_string();
-    }
-    artists
-        .iter()
-        .map(|a| a.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn format_duration(d: Duration) -> String {
-    let total_secs = d.as_secs();
-    let mins = total_secs / 60;
-    let secs = total_secs % 60;
-    format!("{mins}:{secs:02}")
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -365,35 +349,6 @@ mod tests {
             repeat: RepeatMode::Off,
             volume: Volume::new(75),
         }
-    }
-
-    #[test]
-    fn format_duration_formats_correctly() {
-        assert_eq!(format_duration(Duration::from_secs(0)), "0:00");
-        assert_eq!(format_duration(Duration::from_secs(5)), "0:05");
-        assert_eq!(format_duration(Duration::from_secs(65)), "1:05");
-        assert_eq!(format_duration(Duration::from_secs(154)), "2:34");
-        assert_eq!(format_duration(Duration::from_secs(355)), "5:55");
-    }
-
-    #[test]
-    fn format_artists_joins_names() {
-        let artists = vec![
-            Artist {
-                id: ArtistId::new("a1".to_string()),
-                name: "Queen".to_string(),
-            },
-            Artist {
-                id: ArtistId::new("a2".to_string()),
-                name: "David Bowie".to_string(),
-            },
-        ];
-        assert_eq!(format_artists(&artists), "Queen, David Bowie");
-    }
-
-    #[test]
-    fn format_artists_unknown_when_empty() {
-        assert_eq!(format_artists(&[]), "Unknown Artist");
     }
 
     #[test]
