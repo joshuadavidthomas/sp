@@ -281,11 +281,10 @@ fn render_immersive(
         }
     }
 
-    // Adaptive layout: big text only when at least 70% of the title is visible.
-    // Fall back to normal single-line text when the title would be heavily truncated.
+    // Big text only when the full title fits without truncation.
     let title_text = state.track.as_ref().map_or("", |t| t.name.as_str());
     let big_w = big_text::big_text_width(title_text);
-    let use_big_text = area.height >= 18 && big_w > 0 && area.width >= big_w * 7 / 10;
+    let use_big_text = area.height >= 18 && big_w > 0 && area.width >= big_w;
     let title_h = if use_big_text {
         big_text::BIG_TEXT_HEIGHT
     } else {
@@ -530,10 +529,10 @@ fn render_hero_metadata(
     let has_visible_spectrum = spectrum.bands.iter().any(|&v| v > 0.001);
     let has_spectrum = has_visible_spectrum && area.height > 16;
 
-    // Big text when at least 70% of the title fits.
+    // Big text only when the full title fits without truncation.
     let title_text = state.track.as_ref().map_or("", |t| t.name.as_str());
     let big_w = big_text::big_text_width(title_text);
-    let use_big_text = area.height >= 18 && big_w > 0 && area.width >= big_w * 7 / 10;
+    let use_big_text = area.height >= 18 && big_w > 0 && area.width >= big_w;
     let title_height = if use_big_text {
         big_text::BIG_TEXT_HEIGHT
     } else {
