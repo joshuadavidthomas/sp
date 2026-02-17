@@ -26,7 +26,6 @@ use ftui::Frame;
 use ftui::layout::Constraint;
 use ftui::layout::Flex;
 use ftui::layout::Rect;
-use ftui::render::cell::Cell;
 use ftui::text::Line;
 use ftui::text::Span;
 use ftui::widgets::Widget;
@@ -199,7 +198,7 @@ fn render_progress_row(
     let ratio = if total.is_zero() {
         0.0
     } else {
-        (display_progress.as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0)
+        display_progress.as_secs_f64() / total.as_secs_f64()
     };
 
     let elapsed_str = format!(" {} ", format_duration(display_progress));
@@ -234,41 +233,11 @@ fn render_progress_row(
         .render(cols[0], frame);
 
     // Custom ━●━ progress bar.
-    render_track_bar(ratio, theme, cols[1], frame);
+    super::render_progress_track(ratio, theme, cols[1], frame);
 
     Paragraph::new(total_str)
         .style(theme.muted())
         .render(cols[2], frame);
-}
-
-/// Render a ━●━ progress track.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn render_track_bar(ratio: f64, theme: &Theme, area: Rect, frame: &mut Frame) {
-    if area.is_empty() {
-        return;
-    }
-    let w = area.width;
-    let filled = (f64::from(w) * ratio).round() as u16;
-    let knob_pos = filled.min(w.saturating_sub(1));
-
-    for col in 0..w {
-        let x = area.x + col;
-        if col == knob_pos {
-            frame
-                .buffer
-                .set(x, area.y, Cell::from_char('●').with_fg(theme.fg_primary));
-        } else if col < filled {
-            frame
-                .buffer
-                .set(x, area.y, Cell::from_char('━').with_fg(theme.progress_bar));
-        } else {
-            frame.buffer.set(
-                x,
-                area.y,
-                Cell::from_char('━').with_fg(theme.progress_bar_bg),
-            );
-        }
-    }
 }
 
 /// Build the right-side control spans (volume, shuffle, repeat).

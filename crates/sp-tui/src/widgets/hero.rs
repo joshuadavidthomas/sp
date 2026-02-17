@@ -295,7 +295,7 @@ fn render_immersive(
     // blend both pixels into one uniform dimmed color and store it
     // in bg (with a space character), so that overwriting text sees
     // exactly the same background as surrounding art cells.
-    let dim_factor = 0.25;
+    let dim_factor = 0.75;
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
             if let Some(cell) = frame.buffer.get(x, y) {
@@ -400,7 +400,7 @@ fn render_immersive_content(
         } else {
             #[allow(clippy::cast_possible_truncation)]
             let tw = track.name.chars().count() as u16;
-            write_text_over_art(&track.name, theme.fg_primary, center_x(tw), cy, tw, frame);
+            write_text_over_art(&track.name, theme.fg_primary, center_x(tw), cy, frame);
         }
         cy += title_h + spacer_lg;
 
@@ -408,26 +408,19 @@ fn render_immersive_content(
         let artists = format_artists(&track.artists);
         #[allow(clippy::cast_possible_truncation)]
         let aw = artists.chars().count() as u16;
-        write_text_over_art(&artists, theme.accent, center_x(aw), cy, aw, frame);
+        write_text_over_art(&artists, theme.accent, center_x(aw), cy, frame);
         cy += 1;
 
         // Album — centered.
         #[allow(clippy::cast_possible_truncation)]
         let alw = track.album.name.chars().count() as u16;
-        write_text_over_art(
-            &track.album.name,
-            theme.fg_muted,
-            center_x(alw),
-            cy,
-            alw,
-            frame,
-        );
+        write_text_over_art(&track.album.name, theme.fg_muted, center_x(alw), cy, frame);
         cy += 1 + spacer_lg;
     } else {
         let msg = "No track";
         #[allow(clippy::cast_possible_truncation)]
         let mw = msg.len() as u16;
-        write_text_over_art(msg, theme.fg_dim, center_x(mw), cy, mw, frame);
+        write_text_over_art(msg, theme.fg_dim, center_x(mw), cy, frame);
         cy += title_h + spacer_lg + 2 + spacer_lg;
     }
 
@@ -436,18 +429,18 @@ fn render_immersive_content(
     let ratio = if total.is_zero() {
         0.0
     } else {
-        (display_progress.as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0)
+        display_progress.as_secs_f64() / total.as_secs_f64()
     };
-    write_progress_over_art(ratio, theme, bar_x, cy, bar_w, frame);
+    super::render_progress_track(ratio, theme, Rect::new(bar_x, cy, bar_w, 1), frame);
     cy += 1;
 
     // Time labels.
     let elapsed_str = format_duration(display_progress);
     let total_str = format_duration(total);
-    write_text_over_art(&elapsed_str, theme.fg_muted, bar_x, cy, bar_w, frame);
+    write_text_over_art(&elapsed_str, theme.fg_muted, bar_x, cy, frame);
     #[allow(clippy::cast_possible_truncation)]
     let total_x = bar_x + bar_w.saturating_sub(total_str.chars().count() as u16);
-    write_text_over_art(&total_str, theme.fg_muted, total_x, cy, bar_w, frame);
+    write_text_over_art(&total_str, theme.fg_muted, total_x, cy, frame);
     cy += 1 + spacer_sm;
 
     // Controls — centered.
@@ -457,9 +450,9 @@ fn render_immersive_content(
     };
     let ctrl_w = 13_u16;
     let cx = center_x(ctrl_w);
-    write_text_over_art("⟨⟨", theme.fg_muted, cx, cy, 2, frame);
-    write_text_over_art(icon, icon_fg, cx + 6, cy, 1, frame);
-    write_text_over_art("⟩⟩", theme.fg_muted, cx + 11, cy, 2, frame);
+    write_text_over_art("⟨⟨", theme.fg_muted, cx, cy, frame);
+    write_text_over_art(icon, icon_fg, cx + 6, cy, frame);
+    write_text_over_art("⟩⟩", theme.fg_muted, cx + 11, cy, frame);
     cy + 1
 }
 
@@ -468,45 +461,18 @@ fn render_immersive_content(
 /// ftui's `Buffer::set()` composites via Porter-Duff `SourceOver`:
 /// `TRANSPARENT.over(existing_bg) = existing_bg`. The dimmed album
 /// art background shows through automatically.
-fn write_text_over_art(text: &str, fg: PackedRgba, x: u16, y: u16, max_w: u16, frame: &mut Frame) {
+fn write_text_over_art(text: &str, fg: PackedRgba, x: u16, y: u16, frame: &mut Frame) {
+    if y >= frame.height() {
+        return;
+    }
+    let right_edge = frame.width();
     for (i, ch) in text.chars().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
-        let col = i as u16;
-        if col >= max_w {
+        let cx = x + i as u16;
+        if cx >= right_edge {
             break;
         }
-        // Cell::from_char defaults to bg=TRANSPARENT (alpha=0).
-        // Buffer::set composites: TRANSPARENT.over(art_bg) = art_bg.
-        frame
-            .buffer
-            .set(x + col, y, Cell::from_char(ch).with_fg(fg));
-    }
-}
-
-/// Write a ━●━ progress bar with transparent background.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn write_progress_over_art(
-    ratio: f64,
-    theme: &Theme,
-    x: u16,
-    y: u16,
-    width: u16,
-    frame: &mut Frame,
-) {
-    let filled = (f64::from(width) * ratio).round() as u16;
-    let knob_pos = filled.min(width.saturating_sub(1));
-
-    for col in 0..width {
-        let (ch, fg) = if col == knob_pos {
-            ('●', theme.fg_primary)
-        } else if col < filled {
-            ('━', theme.progress_bar)
-        } else {
-            ('━', theme.progress_bar_bg)
-        };
-        frame
-            .buffer
-            .set(x + col, y, Cell::from_char(ch).with_fg(fg));
+        frame.buffer.set(cx, y, Cell::from_char(ch).with_fg(fg));
     }
 }
 
@@ -639,9 +605,6 @@ fn render_hero_metadata(
 }
 
 /// Render the custom progress bar: `━━━━━━━━━━●━━━━━━━━━━`.
-///
-/// Filled portion uses `theme.progress_bar`, unfilled uses
-/// `theme.progress_bar_bg`, knob uses `theme.fg_primary`.
 fn render_progress_bar(
     state: &PlayState,
     display_progress: Duration,
@@ -649,40 +612,13 @@ fn render_progress_bar(
     area: Rect,
     frame: &mut Frame,
 ) {
-    if area.is_empty() {
-        return;
-    }
-
     let total = state.track.as_ref().map_or(Duration::ZERO, |t| t.duration);
     let ratio = if total.is_zero() {
         0.0
     } else {
-        (display_progress.as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0)
+        display_progress.as_secs_f64() / total.as_secs_f64()
     };
-
-    let w = area.width;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let filled = (f64::from(w) * ratio).round() as u16;
-    let knob_pos = filled.min(w.saturating_sub(1));
-
-    for col in 0..w {
-        let x = area.x + col;
-        if col == knob_pos {
-            frame
-                .buffer
-                .set(x, area.y, Cell::from_char('●').with_fg(theme.fg_primary));
-        } else if col < filled {
-            frame
-                .buffer
-                .set(x, area.y, Cell::from_char('━').with_fg(theme.progress_bar));
-        } else {
-            frame.buffer.set(
-                x,
-                area.y,
-                Cell::from_char('━').with_fg(theme.progress_bar_bg),
-            );
-        }
-    }
+    super::render_progress_track(ratio, theme, area, frame);
 }
 
 /// Render time labels: elapsed left-aligned, total right-aligned.

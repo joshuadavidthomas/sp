@@ -61,6 +61,37 @@ pub(crate) fn text_width(len: usize) -> u16 {
     len.min(usize::from(u16::MAX)) as u16
 }
 
+/// Render a ━●━ progress bar within `area` (expected height = 1 row).
+///
+/// Filled portion uses `theme.progress_bar`, unfilled uses
+/// `theme.progress_bar_bg`, knob uses `theme.fg_primary`.
+/// `ratio` is clamped to 0.0–1.0.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub(crate) fn render_progress_track(ratio: f64, theme: &Theme, area: Rect, frame: &mut Frame) {
+    if area.is_empty() {
+        return;
+    }
+    let w = area.width;
+    let filled = (f64::from(w) * ratio.clamp(0.0, 1.0)).round() as u16;
+    let knob_pos = filled.min(w.saturating_sub(1));
+
+    for col in 0..w {
+        let x = area.x + col;
+        let (ch, fg) = if col == knob_pos {
+            ('●', theme.fg_primary)
+        } else if col < filled {
+            ('━', theme.progress_bar)
+        } else {
+            ('━', theme.progress_bar_bg)
+        };
+        frame.buffer.set(
+            x,
+            area.y,
+            ftui::render::cell::Cell::from_char(ch).with_fg(fg),
+        );
+    }
+}
+
 /// Dim a color by a factor (0.0 = black, 1.0 = unchanged).
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(crate) fn dim_color(c: PackedRgba, factor: f64) -> PackedRgba {
