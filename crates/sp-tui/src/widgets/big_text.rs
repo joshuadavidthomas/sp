@@ -1,7 +1,7 @@
 //! Block-character "big text" renderer.
 //!
 //! Renders text using a variable-width pixel font with half-block characters.
-//! Most glyphs are 3 columns × 5 rows; wide letters (M, W) are 4 columns.
+//! Most glyphs are 3 columns × 5 rows; wide letters (M, W) are 5 columns.
 //! Each glyph is packed into 3 terminal rows using half-block rendering
 //! (2 pixel rows per terminal row).
 //!
@@ -30,7 +30,7 @@ struct Glyph {
     /// bit 2 = left, bit 1 = center, bit 0 = right. For a 5-wide glyph,
     /// bit 4 = leftmost, bit 0 = rightmost.
     rows: [u8; 5],
-    /// Width of this glyph in pixel columns (3 or 4).
+    /// Width of this glyph in pixel columns (3 or 5).
     width: u16,
 }
 
