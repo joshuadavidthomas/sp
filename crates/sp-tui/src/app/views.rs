@@ -18,6 +18,7 @@ use ftui::widgets::paragraph::Paragraph;
 use super::ActiveView;
 use super::TuiApp;
 use crate::layout;
+use crate::widgets;
 use crate::widgets::hero;
 use crate::widgets::playback_bar;
 
@@ -34,17 +35,30 @@ impl TuiApp {
 
         let mode = layout::LayoutMode::from_width(area.width);
 
-        // Immersive mode on now-playing: hero gets the full screen,
-        // no playback bar (the hero already shows everything).
+        // Immersive mode on now-playing: hero gets the full screen
+        // except the nav line, no playback bar.
         let hide_bar = self.immersive && self.view == ActiveView::NowPlaying;
 
         if hide_bar {
-            match self.view {
-                ActiveView::NowPlaying => self.view_now_playing(area, frame),
-                _ => unreachable!(),
-            }
+            // Give hero everything except the bottom nav line.
+            let nav_h = layout::NAV_HEIGHT;
+            let content_area = Rect::new(
+                area.x,
+                area.y,
+                area.width,
+                area.height.saturating_sub(nav_h),
+            );
+            let nav_area = Rect::new(
+                area.x,
+                area.y + content_area.height,
+                area.width,
+                nav_h.min(area.height),
+            );
+
+            self.view_now_playing(content_area, frame);
+            self.render_nav(nav_area, frame);
         } else {
-            let (content_area, bar_area) = layout::split_shell(area, mode);
+            let (content_area, bar_area, nav_area) = layout::split_shell(area, mode);
 
             match self.view {
                 ActiveView::NowPlaying => self.view_now_playing(content_area, frame),
@@ -62,6 +76,8 @@ impl TuiApp {
                 bar_area,
                 frame,
             );
+
+            self.render_nav(nav_area, frame);
         }
 
         if self.show_debug {
@@ -96,6 +112,11 @@ impl TuiApp {
             area,
             frame,
         );
+    }
+
+    fn render_nav(&self, area: Rect, frame: &mut Frame) {
+        let help = "/ search  l library  u queue  d devices  \u{2423} play/pause  n/p skip  +/- vol  i immersive  q quit";
+        widgets::render_help_line(help, &self.theme, area, frame);
     }
 
     fn render_too_small(&self, area: Rect, frame: &mut Frame) {

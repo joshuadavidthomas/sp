@@ -3,18 +3,20 @@
 //! Always visible across every view — the user never loses playback
 //! context. Modeled after Spotify desktop's bottom bar.
 //!
-//! Layout (medium/wide, ≥4 rows):
+//! Layout (medium/wide, 5 rows):
 //! ```text
 //! ──────────────────────────────────────────────────────  (separator)
-//!  ▶  Track Name · Artist Name            vol 75  ⟳ all
+//!  ▶  Track Name                          vol 75  ⟳ all
+//!     Artist Name
 //!     Album Name
 //!  2:34 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5:55
 //! ```
 //!
-//! Layout (narrow/compact, 3 rows):
+//! Layout (narrow/compact, 4 rows):
 //! ```text
 //! ──────────────────────────────────  (separator)
-//!  ▶  Track · Artist
+//!  ▶  Track Name
+//!     Artist Name
 //!  2:34 ━━━━━━━━━━━━━━━━━━━━━━ 5:55
 //! ```
 
@@ -56,19 +58,21 @@ pub fn render(
         return;
     }
 
-    let show_album = mode.show_album_in_bar() && area.height >= 4;
+    let show_album = mode.show_album_in_bar() && area.height >= 5;
 
     let constraints: Vec<Constraint> = if show_album {
         vec![
             Constraint::Fixed(1), // separator
-            Constraint::Fixed(1), // track info + controls
+            Constraint::Fixed(1), // title + controls
+            Constraint::Fixed(1), // artist
             Constraint::Fixed(1), // album
             Constraint::Fixed(1), // progress
         ]
     } else {
         vec![
             Constraint::Fixed(1), // separator
-            Constraint::Fixed(1), // track info + controls
+            Constraint::Fixed(1), // title + controls
+            Constraint::Fixed(1), // artist
             Constraint::Fixed(1), // progress
         ]
     };
@@ -86,13 +90,14 @@ pub fn render(
             Paragraph::new(line).render(rows[1], frame);
         }
         Some(state) => {
-            render_track_row(state, theme, mode, rows[1], frame);
+            render_title_row(state, theme, mode, rows[1], frame);
+            render_artist_row(state, theme, rows[2], frame);
 
             if show_album {
-                render_album_row(state, theme, rows[2], frame);
-                render_progress_row(state, display_progress, theme, rows[3], frame);
+                render_album_row(state, theme, rows[3], frame);
+                render_progress_row(state, display_progress, theme, rows[4], frame);
             } else {
-                render_progress_row(state, display_progress, theme, rows[2], frame);
+                render_progress_row(state, display_progress, theme, rows[3], frame);
             }
         }
     }
@@ -112,8 +117,8 @@ fn render_separator(theme: &Theme, area: Rect, frame: &mut Frame) {
     }
 }
 
-/// Track info (left) + playback controls (right).
-fn render_track_row(
+/// Title row (left) + playback controls (right).
+fn render_title_row(
     state: &PlayState,
     theme: &Theme,
     mode: LayoutMode,
@@ -124,19 +129,16 @@ fn render_track_row(
         return;
     }
 
-    // Build left side: icon + track · artist
+    // Left side: icon + track name
     let (icon, icon_style) = match state.status {
         PlaybackStatus::Playing => (" ▶  ", theme.playing()),
         PlaybackStatus::Paused => (" ‖  ", theme.paused()),
     };
 
     let left_spans: Vec<Span> = if let Some(ref track) = state.track {
-        let artists = format_artists(&track.artists);
         vec![
             Span::styled(icon, icon_style),
             Span::styled(&track.name, theme.track_name()),
-            Span::styled(" · ", theme.muted()),
-            Span::styled(artists, theme.artist()),
         ]
     } else {
         vec![
@@ -146,12 +148,11 @@ fn render_track_row(
     };
 
     if !mode.show_controls_in_bar() {
-        // Narrow: just track info, no controls.
         Paragraph::new(Line::from_spans(left_spans)).render(area, frame);
         return;
     }
 
-    // Build right side: volume + shuffle + repeat
+    // Right side: volume + shuffle + repeat
     let right_spans = build_controls(state, theme);
     let right_width = right_spans.iter().map(|s| s.content.len()).sum::<usize>();
     let right_w = super::text_width(right_width).min(area.width / 2);
@@ -162,11 +163,22 @@ fn render_track_row(
             .split(area);
 
         Paragraph::new(Line::from_spans(left_spans)).render(cols[0], frame);
-
-        // Right-align controls by writing them at the right edge.
         write_spans_right(frame, &right_spans, cols[1]);
     } else {
         Paragraph::new(Line::from_spans(left_spans)).render(area, frame);
+    }
+}
+
+/// Artist row (accent, indented to align with track name).
+fn render_artist_row(state: &PlayState, theme: &Theme, area: Rect, frame: &mut Frame) {
+    if area.is_empty() {
+        return;
+    }
+
+    if let Some(ref track) = state.track {
+        let artists = format_artists(&track.artists);
+        let line = Line::from_spans([Span::raw("    "), Span::styled(artists, theme.artist())]);
+        Paragraph::new(line).render(area, frame);
     }
 }
 

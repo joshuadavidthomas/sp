@@ -11,9 +11,8 @@
 //! │             │                          │
 //! │  album art  │  T R A C K  N A M E      │
 //! │  (40%)      │                          │
-//! │             │  Artist · Album          │
-//! │             │                          │
-//! │             │  ▁▂▃▅▇█▇▅▃▂▁            │
+//! │             │  Artist Name             │
+//! │             │  Album Name              │
 //! │             │                          │
 //! │             │  ━━━━━━━━━●━━━━━━━━━━━   │
 //! │             │  1:23              3:45  │
@@ -21,7 +20,6 @@
 //! │             │     ⟨⟨    ▶    ⟩⟩        │
 //! │             │                          │
 //! │             │  ▓▓▒░░▓▓▒░░▓▓▒░░        │
-//! │             │  / search  l library ... │
 //! └─────────────┴──────────────────────────┘
 //! ```
 //!
@@ -382,13 +380,6 @@ fn render_immersive(
     write_text_over_art("⟨⟨", theme.fg_muted, cx, cy, 2, frame);
     write_text_over_art(icon, icon_fg, cx + 6, cy, 1, frame);
     write_text_over_art("⟩⟩", theme.fg_muted, cx + 11, cy, 2, frame);
-
-    // Help line — always at the very bottom, centered.
-    let help = "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  i immersive  q quit";
-    #[allow(clippy::cast_possible_truncation)]
-    let hw = help.chars().count() as u16;
-    let help_y = area.bottom().saturating_sub(1);
-    write_text_over_art(help, theme.fg_disabled, center_x(hw), help_y, hw, frame);
 }
 
 /// Write text over existing content with transparent background.
@@ -453,7 +444,6 @@ fn write_progress_over_art(
 ///    ⟨⟨    ▶    ⟩⟩  vol · sh  (controls + status, 1 row, centered)
 ///                              (spacer, 2 rows)
 /// ▓▓▓▒▒░░░▓▓▓▒▒░░░           (spectrum, fills remaining)
-/// / search  l library ...     (help, 1 row)
 /// ```
 fn render_hero_metadata(
     state: &PlayState,
@@ -497,11 +487,9 @@ fn render_hero_metadata(
     if has_spectrum {
         constraints.push(Constraint::Fixed(spacer_lg)); // [9] spacer
         constraints.push(Constraint::Min(3)); // [10] spectrum
-        constraints.push(Constraint::Fixed(1)); // [11] help
     } else {
         constraints.push(Constraint::Min(0)); // [9] absorb remaining
         constraints.push(Constraint::Fixed(0)); // [10] no spectrum
-        constraints.push(Constraint::Fixed(1)); // [11] help
     }
 
     let c = Flex::vertical().constraints(constraints).split(area);
@@ -551,14 +539,6 @@ fn render_hero_metadata(
     if has_spectrum && c[10].height >= 2 {
         render_spectrum(spectrum, theme, c[10], frame);
     }
-
-    // [11] Help line.
-    super::render_help_line(
-        "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  i immersive  q quit",
-        theme,
-        c[11],
-        frame,
-    );
 }
 
 /// Render the custom progress bar: `━━━━━━━━━━●━━━━━━━━━━`.

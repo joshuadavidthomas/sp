@@ -56,11 +56,14 @@ impl LayoutMode {
     }
 }
 
-/// Full now-playing bar height: separator (1) + track row (1) + album (1) + progress (1).
-pub const BAR_HEIGHT: u16 = 4;
+/// Full now-playing bar height: separator (1) + title (1) + artist (1) + album (1) + progress (1).
+pub const BAR_HEIGHT: u16 = 5;
 
-/// Compact bar height: separator (1) + track row (1) + progress (1).
-pub const BAR_HEIGHT_COMPACT: u16 = 3;
+/// Compact bar height: separator (1) + title (1) + artist (1) + progress (1).
+pub const BAR_HEIGHT_COMPACT: u16 = 4;
+
+/// Height of the bottom nav/help line.
+pub const NAV_HEIGHT: u16 = 1;
 
 /// Minimum terminal width for the TUI to render.
 pub const MIN_WIDTH: u16 = 40;
@@ -84,15 +87,19 @@ pub fn is_too_small(width: u16, height: u16) -> bool {
     width < MIN_WIDTH || height < MIN_HEIGHT
 }
 
-/// Split the terminal area into content and bar regions.
+/// Split the terminal area into content, bar, and nav regions.
 ///
-/// Returns `(content_area, bar_area)`.
-pub fn split_shell(area: Rect, mode: LayoutMode) -> (Rect, Rect) {
+/// Returns `(content_area, bar_area, nav_area)`.
+pub fn split_shell(area: Rect, mode: LayoutMode) -> (Rect, Rect, Rect) {
     let bar_h = bar_height(mode, area.height);
     let regions = Flex::vertical()
-        .constraints([Constraint::Min(1), Constraint::Fixed(bar_h)])
+        .constraints([
+            Constraint::Min(1),
+            Constraint::Fixed(bar_h),
+            Constraint::Fixed(NAV_HEIGHT),
+        ])
         .split(area);
-    (regions[0], regions[1])
+    (regions[0], regions[1], regions[2])
 }
 
 #[cfg(test)]
