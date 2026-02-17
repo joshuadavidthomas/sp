@@ -37,6 +37,13 @@ pub enum Msg {
     CycleRepeat,
     /// Cycle to the next built-in theme.
     CycleTheme,
+    /// Open the theme picker overlay.
+    OpenThemePicker,
+    /// Close the theme picker, confirming or reverting.
+    CloseThemePicker {
+        /// If true, keep the previewed theme. If false, revert.
+        confirm: bool,
+    },
 
     // Daemon events (from subscription)
     /// Playback state changed (pushed by daemon).

@@ -314,6 +314,12 @@ pub struct TuiApp {
     show_debug: bool,
     /// Cached debug stats, updated once per tick (not per frame).
     debug_stats: DebugStats,
+    /// Whether the theme picker overlay is visible.
+    show_theme_picker: bool,
+    /// Currently highlighted index in the theme picker list.
+    theme_picker_selected: usize,
+    /// Theme that was active before opening the picker (for Esc revert).
+    theme_picker_original: theme::ThemeName,
 }
 
 impl TuiApp {
@@ -366,6 +372,9 @@ impl TuiApp {
             last_searched_query: String::new(),
             show_debug: false,
             debug_stats: DebugStats::default(),
+            show_theme_picker: false,
+            theme_picker_selected: 0,
+            theme_picker_original: theme_name,
         }
     }
 
@@ -540,6 +549,10 @@ impl Model for TuiApp {
             self.render_debug_overlay(area, frame);
         }
 
+        if self.show_theme_picker {
+            self.render_theme_picker_overlay(area, frame);
+        }
+
         // Keep the terminal cursor hidden. The TextInput widget renders its
         // own visual cursor via cell styling (reverse video / cursor color),
         // so the terminal's blinking cursor is unnecessary. Requesting it
@@ -562,6 +575,10 @@ impl TuiApp {
             && k.code == KeyCode::F(1)
         {
             return self.update_action(Msg::ToggleDebug);
+        }
+
+        if self.show_theme_picker {
+            return self.dispatch_theme_picker(event);
         }
 
         if self.search_focused {
@@ -611,6 +628,7 @@ impl TuiApp {
             Event::Key(k) if k.is_char('s') => self.update_action(Msg::ToggleShuffle),
             Event::Key(k) if k.is_char('r') => self.update_action(Msg::CycleRepeat),
             Event::Key(k) if k.is_char('t') => self.update_action(Msg::CycleTheme),
+            Event::Key(k) if k.is_char('T') => self.update_action(Msg::OpenThemePicker),
             Event::Key(k) if k.is_char('j') || k.code == KeyCode::Down => {
                 self.update_action(Msg::SelectNext)
             }
@@ -655,7 +673,35 @@ impl TuiApp {
         }
     }
 
+    /// Handle key events when the theme picker overlay is open.
+    ///
+    /// j/k navigate the list (with live preview), Enter confirms,
+    /// Esc reverts to the theme that was active before opening.
+    fn dispatch_theme_picker(&mut self, event: &Event) -> Cmd<Msg> {
+        match event {
+            Event::Key(k) if k.is_char('c') && k.modifiers.contains(Modifiers::CTRL) => Cmd::quit(),
+            Event::Key(k) if k.code == KeyCode::Escape => {
+                self.update_action(Msg::CloseThemePicker { confirm: false })
+            }
+            Event::Key(k) if k.code == KeyCode::Enter => {
+                self.update_action(Msg::CloseThemePicker { confirm: true })
+            }
+            Event::Key(k) if k.is_char('j') || k.code == KeyCode::Down => {
+                let len = theme::ThemeName::ALL.len();
+                self.theme_picker_selected = (self.theme_picker_selected + 1) % len;
+                self.apply_theme(theme::ThemeName::ALL[self.theme_picker_selected])
+            }
+            Event::Key(k) if k.is_char('k') || k.code == KeyCode::Up => {
+                let len = theme::ThemeName::ALL.len();
+                self.theme_picker_selected = (self.theme_picker_selected + len - 1) % len;
+                self.apply_theme(theme::ThemeName::ALL[self.theme_picker_selected])
+            }
+            _ => Cmd::none(),
+        }
+    }
+
     /// Handle an already-interpreted action message.
+    #[allow(clippy::too_many_lines)]
     fn update_action(&mut self, msg: Msg) -> Cmd<Msg> {
         match msg {
             Msg::Quit
@@ -757,6 +803,25 @@ impl TuiApp {
             Msg::ToggleShuffle => self.update_shuffle(),
             Msg::CycleRepeat => self.update_repeat(),
             Msg::CycleTheme => self.apply_theme(self.theme_name.next()),
+            Msg::OpenThemePicker => {
+                self.theme_picker_original = self.theme_name;
+                self.theme_picker_selected = theme::ThemeName::ALL
+                    .iter()
+                    .position(|&n| n == self.theme_name)
+                    .unwrap_or(0);
+                self.show_theme_picker = true;
+                Cmd::none()
+            }
+            Msg::CloseThemePicker { confirm } => {
+                self.show_theme_picker = false;
+                if confirm {
+                    // Keep the previewed theme — already applied.
+                    Cmd::none()
+                } else {
+                    // Revert to the original theme.
+                    self.apply_theme(self.theme_picker_original)
+                }
+            }
 
             msg => self.update_common(msg),
         }
@@ -1987,6 +2052,102 @@ impl TuiApp {
         }
     }
 
+    /// Render the theme picker as a centered overlay with dimmed backdrop.
+    ///
+    /// The picker shows all built-in themes with the current selection
+    /// highlighted. Navigating with j/k applies a live preview; Enter
+    /// confirms, Esc reverts.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn render_theme_picker_overlay(&self, area: Rect, frame: &mut Frame) {
+        let themes = theme::ThemeName::ALL;
+        let item_count = themes.len() as u16;
+        // Panel sizing: title + separator + items + help + border padding.
+        let panel_h = (item_count + 5).min(area.height);
+        let panel_w = 30u16.min(area.width.saturating_sub(4));
+        if panel_w < 10 || panel_h < 5 {
+            return;
+        }
+
+        // Dim the background.
+        for y in area.y..area.bottom() {
+            for x in area.x..area.right() {
+                if let Some(cell) = frame.buffer.get(x, y) {
+                    let mut c = *cell;
+                    c.fg = dim_color(c.fg, 0.3);
+                    c.bg = dim_color(c.bg, 0.3);
+                    frame.buffer.set(x, y, c);
+                }
+            }
+        }
+
+        // Center the panel.
+        let panel_x = area.x + (area.width.saturating_sub(panel_w)) / 2;
+        let panel_y = area.y + (area.height.saturating_sub(panel_h)) / 2;
+        let panel = Rect::new(panel_x, panel_y, panel_w, panel_h);
+
+        // Fill background and draw border.
+        let block = Block::new()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .title(" Theme ")
+            .style(self.theme.border_focused());
+        let inner = block.inner(panel);
+        // Clear the panel area.
+        for y in panel.y..panel.bottom() {
+            for x in panel.x..panel.right() {
+                frame.buffer.set(
+                    x,
+                    y,
+                    ftui::Cell::from_char(' ').with_bg(self.theme.bg_surface),
+                );
+            }
+        }
+        block.render(panel, frame);
+
+        if inner.is_empty() {
+            return;
+        }
+
+        // Layout: items + spacer + help.
+        let chunks = Flex::vertical()
+            .constraints([
+                Constraint::Min(1),   // theme list
+                Constraint::Fixed(1), // help line
+            ])
+            .split(inner);
+
+        // Build list items.
+        let items: Vec<ListItem> = themes
+            .iter()
+            .map(|name| {
+                let active = *name == self.theme_name;
+                let marker = if active { " ●" } else { "" };
+                let label = format!(" {}{marker}", name.display_name());
+                let style = if active {
+                    self.theme.active_badge()
+                } else {
+                    self.theme.list_normal()
+                };
+                ListItem::new(Line::from(Span::styled(label, style)))
+            })
+            .collect();
+
+        let list = List::new(items)
+            .style(Style::new().bg(self.theme.bg_surface))
+            .highlight_style(self.theme.list_selected());
+        let mut state = ListState::default();
+        state.select(Some(self.theme_picker_selected));
+        StatefulWidget::render(&list, chunks[0], frame, &mut state);
+
+        // Help line.
+        render_help_line(
+            "j/k navigate  ↵ confirm  esc cancel",
+            &self.theme,
+            chunks[1],
+            frame,
+        );
+    }
+
     /// Render the debug overlay by writing cells directly to the buffer.
     /// Zero heap allocations — all formatting uses a stack buffer.
     #[allow(clippy::too_many_lines)]
@@ -2277,6 +2438,19 @@ fn f64_to_i32(val: f64, min: i32, max: i32) -> i32 {
     #[allow(clippy::cast_possible_truncation)]
     let result = clamped as i32;
     result
+}
+
+/// Dim a color by a factor (0.0 = black, 1.0 = unchanged).
+///
+/// Used for the dimmed backdrop behind overlay panels.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn dim_color(c: ftui::PackedRgba, factor: f64) -> ftui::PackedRgba {
+    ftui::PackedRgba::rgba(
+        (f64::from(c.r()) * factor) as u8,
+        (f64::from(c.g()) * factor) as u8,
+        (f64::from(c.b()) * factor) as u8,
+        c.a(),
+    )
 }
 
 // Stack-allocated formatter for the debug overlay. 128 bytes is enough
@@ -3442,5 +3616,70 @@ mod tests {
                 "band should have decayed to zero when paused, got {v}"
             );
         }
+    }
+
+    // Theme picker tests
+
+    #[test]
+    fn open_theme_picker_records_original_and_selects_current() {
+        let mut app = test_app();
+        // Start with Nord.
+        app.apply_theme(theme::ThemeName::Nord);
+        assert_eq!(app.theme_name, theme::ThemeName::Nord);
+
+        app.update(Msg::OpenThemePicker);
+        assert!(app.show_theme_picker);
+        assert_eq!(app.theme_picker_original, theme::ThemeName::Nord);
+        // Nord is at index 2 in ALL.
+        assert_eq!(app.theme_picker_selected, 2);
+    }
+
+    #[test]
+    fn close_theme_picker_confirm_keeps_preview() {
+        let mut app = test_app();
+        app.update(Msg::OpenThemePicker);
+
+        // Simulate navigating to Catppuccin Mocha (index 1).
+        app.theme_picker_selected = 1;
+        app.apply_theme(theme::ThemeName::CatppuccinMocha);
+
+        app.update(Msg::CloseThemePicker { confirm: true });
+        assert!(!app.show_theme_picker);
+        assert_eq!(app.theme_name, theme::ThemeName::CatppuccinMocha);
+    }
+
+    #[test]
+    fn close_theme_picker_cancel_reverts() {
+        let mut app = test_app();
+        // Start on Spotify.
+        assert_eq!(app.theme_name, theme::ThemeName::Spotify);
+
+        app.update(Msg::OpenThemePicker);
+
+        // Preview Nord.
+        app.theme_picker_selected = 2;
+        app.apply_theme(theme::ThemeName::Nord);
+        assert_eq!(app.theme_name, theme::ThemeName::Nord);
+
+        // Cancel — should revert.
+        app.update(Msg::CloseThemePicker { confirm: false });
+        assert!(!app.show_theme_picker);
+        assert_eq!(app.theme_name, theme::ThemeName::Spotify);
+    }
+
+    #[test]
+    fn theme_picker_recomputes_spectrum_colors_on_preview() {
+        let mut app = test_app();
+        let original_colors = app.spectrum_colors.clone();
+
+        app.update(Msg::OpenThemePicker);
+        // Preview a different theme.
+        app.apply_theme(theme::ThemeName::Nord);
+
+        // Spectrum colors should change because Nord has different spectrum_low/high.
+        assert_ne!(
+            app.spectrum_colors, original_colors,
+            "spectrum colors should change with theme"
+        );
     }
 }
