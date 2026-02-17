@@ -112,7 +112,6 @@ pub(crate) fn render_truncated(
     y: u16,
     max_width: u16,
     fg: PackedRgba,
-    bg: PackedRgba,
     frame: &mut Frame,
 ) -> u16 {
     let mut cx = x;
@@ -143,14 +142,14 @@ pub(crate) fn render_truncated(
                 }
 
                 // Half-block encoding: each terminal cell has a top and bottom
-                // pixel. We use fg for "on" pixels, bg for "on" pixels that
-                // share a cell with an "off" pixel, and skip cells where both
-                // pixels are off (leave the existing background).
+                // pixel. Use TRANSPARENT for the "off" half so it inherits
+                // whatever background is already rendered (terminal default
+                // or theme fill). Skip cells where both pixels are off.
                 let transparent = PackedRgba::TRANSPARENT;
                 let (ch_out, fg_out, bg_out) = match (top_on, bot_on) {
                     (true, true) => (FULL_BLOCK, fg, transparent),
-                    (true, false) => (UPPER_HALF_BLOCK, fg, bg),
-                    (false, true) => (LOWER_HALF_BLOCK, fg, bg),
+                    (true, false) => (UPPER_HALF_BLOCK, fg, transparent),
+                    (false, true) => (LOWER_HALF_BLOCK, fg, transparent),
                     (false, false) => continue,
                 };
                 frame.buffer.set(

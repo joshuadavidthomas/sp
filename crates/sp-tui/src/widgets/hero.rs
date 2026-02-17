@@ -286,7 +286,6 @@ fn render_hero_metadata(
                     chunks[0].y,
                     chunks[0].width,
                     theme.fg_primary,
-                    theme.bg_base,
                     frame,
                 );
             } else {
