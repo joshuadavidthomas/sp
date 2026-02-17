@@ -1,12 +1,13 @@
 //! Block-character "big text" renderer.
 //!
-//! Renders text using a 3×5 pixel font with half-block characters.
-//! Each glyph is 3 columns × 5 rows of on/off pixels, packed into 3 terminal
-//! rows using half-block rendering (2 pixel rows per terminal row).
+//! Renders text using a variable-width pixel font with half-block characters.
+//! Most glyphs are 3 columns × 5 rows; wide letters (M, W) are 4 columns.
+//! Each glyph is packed into 3 terminal rows using half-block rendering
+//! (2 pixel rows per terminal row).
 //!
 //! The font covers uppercase letters, digits 0-9, and a handful of
 //! punctuation characters. Lowercase input is uppercased automatically.
-//! Unknown characters render as blank space (3 columns of nothing).
+//! Unknown characters render as blank space.
 
 use ftui::PackedRgba;
 use ftui::render::cell::Cell;
@@ -17,67 +18,81 @@ const FULL_BLOCK: char = '█';
 const UPPER_HALF_BLOCK: char = '▀';
 const LOWER_HALF_BLOCK: char = '▄';
 
-/// Width of each glyph in terminal columns (3 glyph + 1 gap).
-const GLYPH_ADVANCE: u16 = 4;
-
 /// Height of big text in terminal rows (5 pixel rows → 3 terminal rows).
 pub const BIG_TEXT_HEIGHT: u16 = 3;
 
-/// Look up the 3×5 bitmap for a character.
-///
-/// Returns `[row0, row1, row2, row3, row4]` where each `u8` encodes
-/// 3 columns as the top 3 bits: `0b100` = left, `0b010` = center,
-/// `0b001` = right.
-fn glyph(ch: char) -> [u8; 5] {
+/// Inter-glyph gap in columns.
+const GLYPH_GAP: u16 = 1;
+
+/// A glyph bitmap with its width.
+struct Glyph {
+    /// Pixel rows (5 of them). Bits are MSB-first: for a 3-wide glyph,
+    /// bit 2 = left, bit 1 = center, bit 0 = right. For a 4-wide glyph,
+    /// bit 3 = leftmost, bit 0 = rightmost.
+    rows: [u8; 5],
+    /// Width of this glyph in pixel columns (3 or 4).
+    width: u16,
+}
+
+impl Glyph {
+    const fn narrow(rows: [u8; 5]) -> Self {
+        Self { rows, width: 3 }
+    }
+
+    const fn wide(rows: [u8; 5]) -> Self {
+        Self { rows, width: 5 }
+    }
+}
+
+/// Look up the bitmap for a character.
+fn glyph(ch: char) -> Glyph {
     match ch.to_ascii_uppercase() {
-        'A' => [0b010, 0b101, 0b111, 0b101, 0b101],
-        'B' => [0b110, 0b101, 0b110, 0b101, 0b110],
-        'C' => [0b011, 0b100, 0b100, 0b100, 0b011],
-        'D' => [0b110, 0b101, 0b101, 0b101, 0b110],
-        'E' => [0b111, 0b100, 0b110, 0b100, 0b111],
-        'F' => [0b111, 0b100, 0b110, 0b100, 0b100],
-        'G' => [0b011, 0b100, 0b101, 0b101, 0b011],
-        'H' => [0b101, 0b101, 0b111, 0b101, 0b101],
-        'I' => [0b111, 0b010, 0b010, 0b010, 0b111],
-        'J' => [0b001, 0b001, 0b001, 0b101, 0b010],
-        'K' => [0b101, 0b110, 0b100, 0b110, 0b101],
-        'L' => [0b100, 0b100, 0b100, 0b100, 0b111],
-        //       M: top corners, fill row 1, middle col row 2, then straight down
-        'M' => [0b101, 0b111, 0b111, 0b101, 0b101],
-        //       N: top corners, left+all row 1, both+right row 2, then straight down
-        'N' => [0b101, 0b111, 0b101, 0b101, 0b101],
-        'O' | '0' => [0b010, 0b101, 0b101, 0b101, 0b010],
-        'P' => [0b110, 0b101, 0b110, 0b100, 0b100],
-        'Q' => [0b010, 0b101, 0b101, 0b110, 0b011],
-        'R' => [0b110, 0b101, 0b110, 0b101, 0b101],
-        'S' => [0b011, 0b100, 0b010, 0b001, 0b110],
-        'T' => [0b111, 0b010, 0b010, 0b010, 0b010],
-        'U' => [0b101, 0b101, 0b101, 0b101, 0b010],
-        'V' => [0b101, 0b101, 0b101, 0b010, 0b010],
-        'W' => [0b101, 0b101, 0b101, 0b111, 0b010],
-        'X' => [0b101, 0b101, 0b010, 0b101, 0b101],
-        'Y' => [0b101, 0b101, 0b010, 0b010, 0b010],
-        'Z' => [0b111, 0b001, 0b010, 0b100, 0b111],
-        '1' => [0b010, 0b110, 0b010, 0b010, 0b111],
-        '2' => [0b110, 0b001, 0b010, 0b100, 0b111],
-        '3' => [0b110, 0b001, 0b010, 0b001, 0b110],
-        '4' => [0b101, 0b101, 0b111, 0b001, 0b001],
-        '5' => [0b111, 0b100, 0b110, 0b001, 0b110],
-        '6' => [0b011, 0b100, 0b110, 0b101, 0b010],
-        '7' => [0b111, 0b001, 0b010, 0b010, 0b010],
-        '8' => [0b010, 0b101, 0b010, 0b101, 0b010],
-        '9' => [0b010, 0b101, 0b011, 0b001, 0b110],
-        '!' => [0b010, 0b010, 0b010, 0b000, 0b010],
-        '?' => [0b110, 0b001, 0b010, 0b000, 0b010],
-        '-' => [0b000, 0b000, 0b111, 0b000, 0b000],
-        '\'' => [0b010, 0b010, 0b000, 0b000, 0b000],
-        '.' => [0b000, 0b000, 0b000, 0b000, 0b010],
-        ',' => [0b000, 0b000, 0b000, 0b010, 0b100],
-        ':' => [0b000, 0b010, 0b000, 0b010, 0b000],
-        '(' => [0b010, 0b100, 0b100, 0b100, 0b010],
-        ')' => [0b010, 0b001, 0b001, 0b001, 0b010],
-        '&' => [0b010, 0b101, 0b010, 0b101, 0b011],
-        _ => [0b000, 0b000, 0b000, 0b000, 0b000],
+        'A' => Glyph::narrow([0b010, 0b101, 0b111, 0b101, 0b101]),
+        'B' => Glyph::narrow([0b110, 0b101, 0b110, 0b101, 0b110]),
+        'C' => Glyph::narrow([0b011, 0b100, 0b100, 0b100, 0b011]),
+        'D' => Glyph::narrow([0b110, 0b101, 0b101, 0b101, 0b110]),
+        'E' => Glyph::narrow([0b111, 0b100, 0b110, 0b100, 0b111]),
+        'F' => Glyph::narrow([0b111, 0b100, 0b110, 0b100, 0b100]),
+        'G' => Glyph::narrow([0b011, 0b100, 0b101, 0b101, 0b011]),
+        'H' => Glyph::narrow([0b101, 0b101, 0b111, 0b101, 0b101]),
+        'I' => Glyph::narrow([0b111, 0b010, 0b010, 0b010, 0b111]),
+        'J' => Glyph::narrow([0b001, 0b001, 0b001, 0b101, 0b010]),
+        'K' => Glyph::narrow([0b101, 0b110, 0b100, 0b110, 0b101]),
+        'L' => Glyph::narrow([0b100, 0b100, 0b100, 0b100, 0b111]),
+        'M' => Glyph::wide([0b10001, 0b11011, 0b10101, 0b10001, 0b10001]),
+        'N' => Glyph::narrow([0b101, 0b111, 0b101, 0b101, 0b101]),
+        'O' | '0' => Glyph::narrow([0b010, 0b101, 0b101, 0b101, 0b010]),
+        'P' => Glyph::narrow([0b110, 0b101, 0b110, 0b100, 0b100]),
+        'Q' => Glyph::narrow([0b010, 0b101, 0b101, 0b110, 0b011]),
+        'R' => Glyph::narrow([0b110, 0b101, 0b110, 0b101, 0b101]),
+        'S' => Glyph::narrow([0b011, 0b100, 0b010, 0b001, 0b110]),
+        'T' => Glyph::narrow([0b111, 0b010, 0b010, 0b010, 0b010]),
+        'U' => Glyph::narrow([0b101, 0b101, 0b101, 0b101, 0b010]),
+        'V' => Glyph::narrow([0b101, 0b101, 0b101, 0b010, 0b010]),
+        'W' => Glyph::wide([0b10001, 0b10001, 0b10101, 0b11011, 0b01010]),
+        'X' => Glyph::narrow([0b101, 0b101, 0b010, 0b101, 0b101]),
+        'Y' => Glyph::narrow([0b101, 0b101, 0b010, 0b010, 0b010]),
+        'Z' => Glyph::narrow([0b111, 0b001, 0b010, 0b100, 0b111]),
+        '1' => Glyph::narrow([0b010, 0b110, 0b010, 0b010, 0b111]),
+        '2' => Glyph::narrow([0b110, 0b001, 0b010, 0b100, 0b111]),
+        '3' => Glyph::narrow([0b110, 0b001, 0b010, 0b001, 0b110]),
+        '4' => Glyph::narrow([0b101, 0b101, 0b111, 0b001, 0b001]),
+        '5' => Glyph::narrow([0b111, 0b100, 0b110, 0b001, 0b110]),
+        '6' => Glyph::narrow([0b011, 0b100, 0b110, 0b101, 0b010]),
+        '7' => Glyph::narrow([0b111, 0b001, 0b010, 0b010, 0b010]),
+        '8' => Glyph::narrow([0b010, 0b101, 0b010, 0b101, 0b010]),
+        '9' => Glyph::narrow([0b010, 0b101, 0b011, 0b001, 0b110]),
+        '!' => Glyph::narrow([0b010, 0b010, 0b010, 0b000, 0b010]),
+        '?' => Glyph::narrow([0b110, 0b001, 0b010, 0b000, 0b010]),
+        '-' => Glyph::narrow([0b000, 0b000, 0b111, 0b000, 0b000]),
+        '\'' => Glyph::narrow([0b010, 0b010, 0b000, 0b000, 0b000]),
+        '.' => Glyph::narrow([0b000, 0b000, 0b000, 0b000, 0b010]),
+        ',' => Glyph::narrow([0b000, 0b000, 0b000, 0b010, 0b100]),
+        ':' => Glyph::narrow([0b000, 0b010, 0b000, 0b010, 0b000]),
+        '(' => Glyph::narrow([0b010, 0b100, 0b100, 0b100, 0b010]),
+        ')' => Glyph::narrow([0b010, 0b001, 0b001, 0b001, 0b010]),
+        '&' => Glyph::narrow([0b010, 0b101, 0b010, 0b101, 0b011]),
+        _ => Glyph::narrow([0b000, 0b000, 0b000, 0b000, 0b000]),
     }
 }
 
@@ -102,18 +117,23 @@ pub(crate) fn render_truncated(
 ) -> u16 {
     let mut cx = x;
     for ch in text.chars() {
-        // Each glyph is 3 cols; we need at least 3 cols to render it.
-        if cx + 3 > x + max_width {
+        let g = glyph(ch);
+        let w = g.width;
+
+        // Need at least `w` cols to render this glyph.
+        if cx + w > x + max_width {
             break;
         }
-        let g = glyph(ch);
+
+        let high_bit = 1u8 << (w - 1);
+
         for term_row in 0..BIG_TEXT_HEIGHT {
             let top_row = (term_row * 2) as usize;
             let bot_row = top_row + 1;
-            for col in 0..3_u16 {
-                let bit = 0b100 >> col;
-                let top_on = g.get(top_row).is_some_and(|r| r & bit != 0);
-                let bot_on = g.get(bot_row).is_some_and(|r| r & bit != 0);
+            for col in 0..w {
+                let bit = high_bit >> col;
+                let top_on = g.rows.get(top_row).is_some_and(|r| r & bit != 0);
+                let bot_on = g.rows.get(bot_row).is_some_and(|r| r & bit != 0);
 
                 let cell_x = cx + col;
                 let cell_y = y + term_row;
@@ -124,14 +144,14 @@ pub(crate) fn render_truncated(
 
                 // Half-block encoding: each terminal cell has a top and bottom
                 // pixel. We use fg for "on" pixels, bg for "on" pixels that
-                // share a cell with an "off" pixel, and TRANSPARENT for cells
-                // where both pixels are off (leave the existing background).
+                // share a cell with an "off" pixel, and skip cells where both
+                // pixels are off (leave the existing background).
                 let transparent = PackedRgba::TRANSPARENT;
                 let (ch_out, fg_out, bg_out) = match (top_on, bot_on) {
                     (true, true) => (FULL_BLOCK, fg, transparent),
                     (true, false) => (UPPER_HALF_BLOCK, fg, bg),
                     (false, true) => (LOWER_HALF_BLOCK, fg, bg),
-                    (false, false) => continue, // leave cell untouched
+                    (false, false) => continue,
                 };
                 frame.buffer.set(
                     cell_x,
@@ -140,31 +160,35 @@ pub(crate) fn render_truncated(
                 );
             }
         }
-        cx += GLYPH_ADVANCE;
+        cx += w + GLYPH_GAP;
     }
-    // Strip the trailing inter-glyph gap from the last character so the
-    // return value matches the visual footprint, not cursor advance.
+    // Strip the trailing inter-glyph gap from the last character.
     let advance = cx.saturating_sub(x);
     if advance > 0 { advance - 1 } else { 0 }
+}
+
+/// Compute the terminal width that `text` would occupy in big text.
+///
+/// Each character is its glyph width plus a 1-column gap, except the
+/// last character which has no trailing gap.
+#[must_use]
+#[allow(dead_code)]
+pub(crate) fn big_text_width(text: &str) -> u16 {
+    let mut total: u16 = 0;
+    let mut count = 0u16;
+    for ch in text.chars() {
+        total += glyph(ch).width;
+        count += 1;
+    }
+    if count > 0 {
+        total += (count - 1) * GLYPH_GAP;
+    }
+    total
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Compute the terminal width that `text` would occupy in big text.
-    ///
-    /// Each character is 3 columns wide with a 1-column gap, except the
-    /// last character which has no trailing gap.
-    fn big_text_width(text: &str) -> u16 {
-        let count = text.chars().count();
-        if count == 0 {
-            return 0;
-        }
-        #[allow(clippy::cast_possible_truncation)]
-        let w = (count as u16) * GLYPH_ADVANCE;
-        w.saturating_sub(1)
-    }
 
     #[test]
     fn big_text_width_empty() {
@@ -172,49 +196,73 @@ mod tests {
     }
 
     #[test]
-    fn big_text_width_single_char() {
+    fn big_text_width_single_narrow() {
         assert_eq!(big_text_width("A"), 3);
     }
 
     #[test]
-    fn big_text_width_multiple_chars() {
+    fn big_text_width_single_wide() {
+        assert_eq!(big_text_width("W"), 5);
+        assert_eq!(big_text_width("M"), 5);
+    }
+
+    #[test]
+    fn big_text_width_mixed() {
+        // A(3) + gap(1) + W(5) = 9
+        assert_eq!(big_text_width("AW"), 9);
+        // W(5) + gap(1) + I(3) + gap(1) + N(3) = 13
+        assert_eq!(big_text_width("WIN"), 13);
+    }
+
+    #[test]
+    fn big_text_width_narrow_string() {
+        // A(3) + gap(1) + B(3) + gap(1) + C(3) = 11
         assert_eq!(big_text_width("ABC"), 11);
     }
 
     #[test]
     fn big_text_width_with_space() {
+        // A(3) + gap(1) + space(3) + gap(1) + B(3) = 11
         assert_eq!(big_text_width("A B"), 11);
     }
 
     #[test]
     fn glyph_uppercase_and_lowercase_same() {
-        assert_eq!(glyph('a'), glyph('A'));
-        assert_eq!(glyph('z'), glyph('Z'));
+        assert_eq!(glyph('a').rows, glyph('A').rows);
+        assert_eq!(glyph('z').rows, glyph('Z').rows);
     }
 
     #[test]
     fn glyph_unknown_is_blank() {
-        let blank = [0u8; 5];
-        assert_eq!(glyph('~'), blank);
-        assert_eq!(glyph('@'), blank);
+        assert_eq!(glyph('~').rows, [0u8; 5]);
+        assert_eq!(glyph('@').rows, [0u8; 5]);
     }
 
     #[test]
     fn glyph_a_has_expected_shape() {
         let a = glyph('A');
-        assert_eq!(a[0], 0b010);
-        assert_eq!(a[1], 0b101);
-        assert_eq!(a[2], 0b111);
+        assert_eq!(a.rows[0], 0b010);
+        assert_eq!(a.rows[1], 0b101);
+        assert_eq!(a.rows[2], 0b111);
     }
 
     #[test]
-    fn glyph_m_and_n_are_distinct() {
+    fn glyph_w_is_5_wide_and_distinct_from_h_and_v() {
+        let w = glyph('W');
+        let h = glyph('H');
+        let v = glyph('V');
+        assert_eq!(w.width, 5, "W should be 5 columns wide");
+        assert_eq!(h.width, 3, "H should be 3 columns wide");
+        assert_ne!(w.rows, h.rows);
+        assert_ne!(w.rows, v.rows);
+    }
+
+    #[test]
+    fn glyph_m_is_5_wide_and_distinct_from_n() {
         let m = glyph('M');
         let n = glyph('N');
-        assert_ne!(m, n, "M and N should have distinct glyphs");
-        // M has filled middle rows (the "bridge" of the M)
-        assert_eq!(m[2], 0b111);
-        // N does not fill the middle row
-        assert_eq!(n[2], 0b101);
+        assert_eq!(m.width, 5, "M should be 5 columns wide");
+        assert_eq!(n.width, 3, "N should be 3 columns wide");
+        assert_ne!(m.rows, n.rows);
     }
 }
