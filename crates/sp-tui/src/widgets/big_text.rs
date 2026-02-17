@@ -54,7 +54,7 @@ fn glyph(ch: char) -> [u8; 5] {
         'T' => [0b111, 0b010, 0b010, 0b010, 0b010],
         'U' => [0b101, 0b101, 0b101, 0b101, 0b010],
         'V' => [0b101, 0b101, 0b101, 0b010, 0b010],
-        'W' => [0b101, 0b101, 0b111, 0b111, 0b101],
+        'W' => [0b101, 0b101, 0b101, 0b111, 0b010],
         'X' => [0b101, 0b101, 0b010, 0b101, 0b101],
         'Y' => [0b101, 0b101, 0b010, 0b010, 0b010],
         'Z' => [0b111, 0b001, 0b010, 0b100, 0b111],
@@ -86,6 +86,10 @@ fn glyph(ch: char) -> [u8; 5] {
 /// If the full text is wider than `max_width`, characters are dropped
 /// from the end (no ellipsis — block glyphs don't have one).
 /// Returns the actual width rendered.
+///
+/// Uses transparent backgrounds so the big text composites cleanly over
+/// whatever is already rendered (the terminal's native background, or
+/// the theme's fill if explicitly painted earlier).
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn render_truncated(
     text: &str,
@@ -118,11 +122,16 @@ pub(crate) fn render_truncated(
                     continue;
                 }
 
+                // Half-block encoding: each terminal cell has a top and bottom
+                // pixel. We use fg for "on" pixels, bg for "on" pixels that
+                // share a cell with an "off" pixel, and TRANSPARENT for cells
+                // where both pixels are off (leave the existing background).
+                let transparent = PackedRgba::TRANSPARENT;
                 let (ch_out, fg_out, bg_out) = match (top_on, bot_on) {
-                    (true, true) => (FULL_BLOCK, fg, bg),
+                    (true, true) => (FULL_BLOCK, fg, transparent),
                     (true, false) => (UPPER_HALF_BLOCK, fg, bg),
                     (false, true) => (LOWER_HALF_BLOCK, fg, bg),
-                    (false, false) => (' ', bg, bg),
+                    (false, false) => continue, // leave cell untouched
                 };
                 frame.buffer.set(
                     cell_x,
