@@ -233,6 +233,8 @@ pub struct TuiApp {
     error: Option<String>,
     /// Bridge for daemon communication.
     bridge: DaemonBridge,
+    /// Config directory for persisting theme preference. `None` disables persistence.
+    config_dir: Option<PathBuf>,
     /// Which built-in theme is active (for cycling and persistence).
     theme_name: theme::ThemeName,
     /// Active color theme.
@@ -324,15 +326,26 @@ pub struct TuiApp {
 
 impl TuiApp {
     /// Create a new TUI app connected to the daemon at `socket_path`.
+    ///
+    /// `initial_theme` sets the starting theme (loaded from config by the
+    /// caller). `config_dir` is the directory where theme preference is
+    /// persisted (e.g. `~/.config/sp/`). If `None`, theme changes are
+    /// not persisted across sessions.
     #[must_use]
-    pub fn new(socket_path: PathBuf, handle: Handle) -> Self {
-        let theme_name = theme::ThemeName::default();
+    pub fn new(
+        socket_path: PathBuf,
+        handle: Handle,
+        initial_theme: theme::ThemeName,
+        config_dir: Option<PathBuf>,
+    ) -> Self {
+        let theme_name = initial_theme;
         let theme = theme::Theme::from_name(theme_name);
         Self {
             playback: None,
             view: ActiveView::NowPlaying,
             error: None,
             bridge: DaemonBridge::new(socket_path, handle),
+            config_dir,
             theme_name,
             theme,
             search_input: TextInput::new(),
@@ -802,7 +815,7 @@ impl TuiApp {
             Msg::VolumeDown => self.update_volume(false),
             Msg::ToggleShuffle => self.update_shuffle(),
             Msg::CycleRepeat => self.update_repeat(),
-            Msg::CycleTheme => self.apply_theme(self.theme_name.next()),
+            Msg::CycleTheme => self.apply_and_persist_theme(self.theme_name.next()),
             Msg::OpenThemePicker => {
                 self.theme_picker_original = self.theme_name;
                 self.theme_picker_selected = theme::ThemeName::ALL
@@ -815,10 +828,10 @@ impl TuiApp {
             Msg::CloseThemePicker { confirm } => {
                 self.show_theme_picker = false;
                 if confirm {
-                    // Keep the previewed theme — already applied.
-                    Cmd::none()
+                    // Keep the previewed theme and persist it.
+                    self.persist_theme()
                 } else {
-                    // Revert to the original theme.
+                    // Revert to the original theme (no persist).
                     self.apply_theme(self.theme_picker_original)
                 }
             }
@@ -1303,6 +1316,9 @@ impl TuiApp {
     /// Switch to a new theme by name. Updates the palette, recomputes
     /// derived state (spectrum gradient), and takes effect immediately
     /// on the next frame — no restart required.
+    ///
+    /// Does **not** persist to disk — call [`persist_theme`](Self::persist_theme)
+    /// separately when the user has committed to a choice.
     #[allow(clippy::cast_precision_loss)] // band count always fits in f64
     fn apply_theme(&mut self, name: theme::ThemeName) -> Cmd<Msg> {
         self.theme_name = name;
@@ -1314,6 +1330,31 @@ impl TuiApp {
                 .spectrum_color(i as f64 / NUM_SPECTRUM_BANDS as f64);
         }
         Cmd::none()
+    }
+
+    /// Apply a theme and persist the choice to disk.
+    fn apply_and_persist_theme(&mut self, name: theme::ThemeName) -> Cmd<Msg> {
+        self.apply_theme(name);
+        self.persist_theme()
+    }
+
+    /// Write the current theme name to the config directory (non-blocking).
+    ///
+    /// Writes `~/.config/sp/theme` containing the config-str representation.
+    /// File I/O runs on a background thread via `Cmd::task`.
+    fn persist_theme(&self) -> Cmd<Msg> {
+        let Some(ref dir) = self.config_dir else {
+            return Cmd::none();
+        };
+        let path = dir.join("theme");
+        let value = self.theme_name.as_config_str().to_string();
+        Cmd::task(move || {
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&path, value);
+            Msg::CommandOk
+        })
     }
 
     /// Drain pending spectrum updates whose latency compensation has expired.
@@ -2592,6 +2633,8 @@ mod tests {
         TuiApp::new(
             PathBuf::from("/tmp/sp-test.sock"),
             TEST_RUNTIME.handle().clone(),
+            theme::ThemeName::default(),
+            None,
         )
     }
 

@@ -41,9 +41,14 @@ pub fn spotify_data_dir() -> Result<PathBuf> {
     Ok(data_dir.join("sp").join("spotify"))
 }
 
+/// Path to the config directory (`$XDG_CONFIG_HOME/sp/`).
+pub fn config_dir() -> Result<PathBuf> {
+    let base =
+        dirs::config_dir().context("could not determine config directory — is $HOME set?")?;
+    Ok(base.join("sp"))
+}
+
 /// Path to the config file (`$XDG_CONFIG_HOME/sp/config.toml`).
 pub fn config_path() -> Result<PathBuf> {
-    let config_dir =
-        dirs::config_dir().context("could not determine config directory — is $HOME set?")?;
-    Ok(config_dir.join("sp").join("config.toml"))
+    Ok(config_dir()?.join("config.toml"))
 }

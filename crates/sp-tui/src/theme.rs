@@ -27,6 +27,11 @@ impl ThemeName {
     ];
 
     /// The next theme in the cycling order, wrapping around.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `self` is not present in [`ALL`](Self::ALL) — this is a
+    /// bug, not a runtime condition, since `ALL` lists every variant.
     #[must_use]
     pub fn next(self) -> Self {
         let idx = Self::ALL
@@ -51,6 +56,35 @@ impl ThemeName {
 impl fmt::Display for ThemeName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.display_name())
+    }
+}
+
+impl ThemeName {
+    /// Config-file representation of the theme name.
+    ///
+    /// Lowercase, kebab-case — matches what users would write in TOML.
+    #[must_use]
+    pub fn as_config_str(self) -> &'static str {
+        match self {
+            Self::Spotify => "spotify",
+            Self::CatppuccinMocha => "catppuccin-mocha",
+            Self::Nord => "nord",
+            Self::HighContrast => "high-contrast",
+        }
+    }
+
+    /// Parse a config-file theme name string.
+    ///
+    /// Returns `None` for unrecognized values.
+    #[must_use]
+    pub fn from_config_str(s: &str) -> Option<Self> {
+        match s.trim() {
+            "spotify" => Some(Self::Spotify),
+            "catppuccin-mocha" | "catppuccin_mocha" => Some(Self::CatppuccinMocha),
+            "nord" => Some(Self::Nord),
+            "high-contrast" | "high_contrast" => Some(Self::HighContrast),
+            _ => None,
+        }
     }
 }
 
@@ -717,6 +751,58 @@ mod tests {
             Theme::from_name(ThemeName::HighContrast),
             Theme::high_contrast()
         );
+    }
+
+    // Config string round-trip tests
+
+    #[test]
+    fn config_str_roundtrip_all_themes() {
+        for &name in ThemeName::ALL {
+            let s = name.as_config_str();
+            let parsed = ThemeName::from_config_str(s);
+            assert_eq!(
+                parsed,
+                Some(name),
+                "config str roundtrip failed for {name:?} ({s:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn config_str_values() {
+        assert_eq!(ThemeName::Spotify.as_config_str(), "spotify");
+        assert_eq!(
+            ThemeName::CatppuccinMocha.as_config_str(),
+            "catppuccin-mocha"
+        );
+        assert_eq!(ThemeName::Nord.as_config_str(), "nord");
+        assert_eq!(ThemeName::HighContrast.as_config_str(), "high-contrast");
+    }
+
+    #[test]
+    fn from_config_str_accepts_underscores() {
+        assert_eq!(
+            ThemeName::from_config_str("catppuccin_mocha"),
+            Some(ThemeName::CatppuccinMocha)
+        );
+        assert_eq!(
+            ThemeName::from_config_str("high_contrast"),
+            Some(ThemeName::HighContrast)
+        );
+    }
+
+    #[test]
+    fn from_config_str_trims_whitespace() {
+        assert_eq!(
+            ThemeName::from_config_str("  nord  "),
+            Some(ThemeName::Nord)
+        );
+    }
+
+    #[test]
+    fn from_config_str_unknown_returns_none() {
+        assert_eq!(ThemeName::from_config_str("unknown-theme"), None);
+        assert_eq!(ThemeName::from_config_str(""), None);
     }
 
     /// Verify that the five foreground levels strictly descend in brightness.

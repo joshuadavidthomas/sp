@@ -27,7 +27,8 @@ fn main() -> Result<()> {
 /// Launch the TUI as the default action.
 fn launch_tui(_fullscreen: bool) -> Result<()> {
     let runtime = RuntimePaths::resolve()?;
-    sp_tui::run_fullscreen(runtime.socket)?;
+    let config_dir = paths::config_dir()?;
+    sp_tui::run_fullscreen(runtime.socket, Some(config_dir))?;
     Ok(())
 }
 

@@ -27,6 +27,7 @@ pub use crate::app::TuiApp;
 pub use crate::error::TuiError;
 pub use crate::msg::Msg;
 pub use crate::theme::Theme;
+pub use crate::theme::ThemeName;
 
 /// Default UI height in inline mode (rows).
 pub const DEFAULT_INLINE_HEIGHT: u16 = 3;
@@ -40,10 +41,22 @@ pub const DEFAULT_INLINE_HEIGHT: u16 = 3;
 /// The `socket_path` is the Unix domain socket where the daemon listens
 /// (typically `$XDG_RUNTIME_DIR/sp.sock`).
 ///
+/// `config_dir` is the directory for persisting theme preference (e.g.
+/// `~/.config/sp/`). Pass `None` to disable persistence.
+///
 /// # Errors
 ///
 /// Returns [`TuiError::Terminal`] if terminal setup or the event loop fails.
-pub fn run(screen_mode: ftui::ScreenMode, socket_path: PathBuf) -> Result<(), TuiError> {
+pub fn run(
+    screen_mode: ftui::ScreenMode,
+    socket_path: PathBuf,
+    config_dir: Option<PathBuf>,
+) -> Result<(), TuiError> {
+    let initial_theme = config_dir
+        .as_deref()
+        .and_then(load_theme_preference)
+        .unwrap_or_default();
+
     // Create a multi-thread tokio runtime for async sp-client operations.
     // Cmd::task closures and subscriptions call Handle::block_on() from
     // background threads, which requires a multi-thread runtime.
@@ -53,7 +66,12 @@ pub fn run(screen_mode: ftui::ScreenMode, socket_path: PathBuf) -> Result<(), Tu
         .build()
         .map_err(|source| TuiError::Terminal { source })?;
 
-    let app = TuiApp::new(socket_path, runtime.handle().clone());
+    let app = TuiApp::new(
+        socket_path,
+        runtime.handle().clone(),
+        initial_theme,
+        config_dir,
+    );
 
     // The spectrum visualizer changes ~800 cells per update, which makes
     // the terminal present phase (diff + escape-sequence emission) the
@@ -82,12 +100,13 @@ pub fn run(screen_mode: ftui::ScreenMode, socket_path: PathBuf) -> Result<(), Tu
 /// # Errors
 ///
 /// Returns [`TuiError::Terminal`] if terminal setup or the event loop fails.
-pub fn run_inline(socket_path: PathBuf) -> Result<(), TuiError> {
+pub fn run_inline(socket_path: PathBuf, config_dir: Option<PathBuf>) -> Result<(), TuiError> {
     run(
         ftui::ScreenMode::Inline {
             ui_height: DEFAULT_INLINE_HEIGHT,
         },
         socket_path,
+        config_dir,
     )
 }
 
@@ -96,6 +115,16 @@ pub fn run_inline(socket_path: PathBuf) -> Result<(), TuiError> {
 /// # Errors
 ///
 /// Returns [`TuiError::Terminal`] if terminal setup or the event loop fails.
-pub fn run_fullscreen(socket_path: PathBuf) -> Result<(), TuiError> {
-    run(ftui::ScreenMode::AltScreen, socket_path)
+pub fn run_fullscreen(socket_path: PathBuf, config_dir: Option<PathBuf>) -> Result<(), TuiError> {
+    run(ftui::ScreenMode::AltScreen, socket_path, config_dir)
+}
+
+/// Load the persisted theme preference from the config directory.
+///
+/// Reads `{config_dir}/theme` and parses the contents as a theme name.
+/// Returns `None` if the file doesn't exist or contains an unrecognized name.
+fn load_theme_preference(config_dir: &std::path::Path) -> Option<ThemeName> {
+    let path = config_dir.join("theme");
+    let contents = std::fs::read_to_string(path).ok()?;
+    ThemeName::from_config_str(contents.trim())
 }
