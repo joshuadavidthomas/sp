@@ -13,7 +13,9 @@
 //! run_fullscreen(socket_path)?;
 //! ```
 
+mod album_art;
 mod app;
+mod big_text;
 mod bridge;
 mod error;
 mod fmt;

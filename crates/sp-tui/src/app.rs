@@ -28,6 +28,7 @@ use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
+use ftui::widgets::progress::ProgressBar;
 use ftui_extras::canvas::CanvasRef;
 use ftui_extras::canvas::Mode;
 use ftui_extras::canvas::Painter;
@@ -47,6 +48,9 @@ use sp_core::Volume;
 use sp_protocol::Request;
 use tokio::runtime::Handle;
 
+use crate::album_art;
+use crate::album_art::ArtRenderer;
+use crate::big_text;
 use crate::bridge::DaemonBridge;
 use crate::fmt::format_artists;
 use crate::fmt::format_duration;
@@ -309,6 +313,8 @@ pub struct TuiApp {
     /// Wrapped in `RefCell` because `view()` takes `&self` but the painter
     /// needs mutable access to clear and redraw.
     spectrum_painter: RefCell<Painter>,
+    /// Reusable renderer for album art in the now-playing hero view.
+    art_renderer: ArtRenderer,
     /// Monotonic counter incremented each time the search input changes.
     /// A debounced search fires only if its generation still matches.
     search_generation: u64,
@@ -384,6 +390,7 @@ impl TuiApp {
                 .map(|i| theme.spectrum_color(i as f64 / NUM_SPECTRUM_BANDS as f64))
                 .collect(),
             spectrum_painter: RefCell::new(Painter::new(0, 0, Mode::Braille)),
+            art_renderer: ArtRenderer::new(),
             search_generation: 0,
             last_searched_query: String::new(),
             show_debug: false,
@@ -1484,53 +1491,259 @@ impl TuiApp {
 
         match self.playback {
             None => {
-                if let Some(ref err) = self.error {
-                    Paragraph::new(format!("⚠ {err}"))
-                        .style(self.theme.error())
-                        .render(area, frame);
-                } else {
-                    Paragraph::new("Connecting…")
-                        .style(self.theme.muted())
-                        .render(area, frame);
-                }
+                self.view_now_playing_empty(area, frame);
             }
             Some(ref state) => {
-                let has_visible_spectrum = self.spectrum.iter().any(|&v| v > 0.001);
-                let has_spectrum = has_visible_spectrum && area.height > 8;
-                let chunks = Flex::vertical()
-                    .constraints(if has_spectrum {
-                        vec![
-                            Constraint::Fixed(3), // track info
-                            Constraint::Fixed(1), // spacer
-                            Constraint::Min(4),   // spectrum
-                            Constraint::Fixed(1), // help
-                        ]
-                    } else {
-                        vec![
-                            Constraint::Fixed(3), // track info
-                            Constraint::Min(0),   // spacer
-                            Constraint::Fixed(0), // no spectrum
-                            Constraint::Fixed(1), // help
-                        ]
-                    })
-                    .split(area);
-
-                render_track_info(state, &self.theme, chunks[0], frame);
-
-                if has_spectrum && chunks[2].height >= 2 {
-                    self.render_spectrum(chunks[2], frame);
+                let mode = LayoutMode::from_width(area.width);
+                match mode {
+                    LayoutMode::Wide | LayoutMode::Medium if area.width >= 80 => {
+                        self.view_now_playing_side_by_side(state, area, frame);
+                    }
+                    _ => {
+                        self.view_now_playing_stacked(state, area, frame);
+                    }
                 }
-
-                render_help_line(
-                    "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  t theme  q quit",
-                    &self.theme,
-                    chunks[3],
-                    frame,
-                );
-
                 self.render_error(area, frame);
             }
         }
+    }
+
+    /// Now-playing view when there's no playback state.
+    fn view_now_playing_empty(&self, area: Rect, frame: &mut Frame) {
+        if let Some(ref err) = self.error {
+            Paragraph::new(format!("⚠ {err}"))
+                .style(self.theme.error())
+                .render(area, frame);
+        } else {
+            Paragraph::new("Connecting…")
+                .style(self.theme.muted())
+                .render(area, frame);
+        }
+    }
+
+    /// Side-by-side hero layout: album art left (40%), metadata right (60%).
+    ///
+    /// Used for medium and wide terminals (≥80 cols).
+    #[allow(clippy::cast_possible_truncation)]
+    fn view_now_playing_side_by_side(&self, state: &PlayState, area: Rect, frame: &mut Frame) {
+        // Split into art (40%) and metadata (60%) columns.
+        let cols = Flex::horizontal()
+            .constraints([Constraint::Percentage(40.0), Constraint::Percentage(60.0)])
+            .split(area);
+
+        // Left: album art with cover scaling.
+        let hue = state
+            .track
+            .as_ref()
+            .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
+        self.art_renderer.render_cover(cols[0], hue, frame);
+
+        // Right: metadata + progress + spectrum.
+        // Pad the metadata area for breathing room.
+        let meta_area = inset(cols[1], 2, 1, 1, 2);
+        self.render_hero_metadata(state, meta_area, frame);
+    }
+
+    /// Stacked hero layout: art above, metadata below, centered.
+    ///
+    /// Used for narrow terminals (<80 cols) or very short terminals.
+    #[allow(clippy::cast_possible_truncation)]
+    fn view_now_playing_stacked(&self, state: &PlayState, area: Rect, frame: &mut Frame) {
+        if area.height < 12 {
+            // Too short for art — just show metadata.
+            let meta_area = inset(area, 1, 1, 1, 1);
+            self.render_hero_metadata(state, meta_area, frame);
+            return;
+        }
+
+        // Give art roughly 40% of vertical space (maintain squarish proportions).
+        let art_height = (area.height * 2 / 5).clamp(6, 20);
+
+        let rows = Flex::vertical()
+            .constraints([
+                Constraint::Fixed(art_height), // art
+                Constraint::Fixed(1),          // spacer
+                Constraint::Min(8),            // metadata
+            ])
+            .split(area);
+
+        // Center the art — make it squarish: cell_width ≈ cell_height * 2
+        // (HalfBlock has 2:1 pixel ratio).
+        let art_cell_w = (art_height * 2).min(area.width);
+        let art_x = area.x + (area.width.saturating_sub(art_cell_w)) / 2;
+        let art_area = Rect::new(art_x, rows[0].y, art_cell_w, art_height);
+
+        let hue = state
+            .track
+            .as_ref()
+            .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
+        self.art_renderer.render_cover(art_area, hue, frame);
+
+        let meta_area = inset(rows[2], 1, 1, 1, 1);
+        self.render_hero_metadata(state, meta_area, frame);
+    }
+
+    /// Render the metadata section of the hero now-playing view.
+    ///
+    /// Contains: big title, artist, album, spacer, progress bar, status
+    /// badges, spacer, spectrum, help line.
+    #[allow(clippy::cast_possible_truncation)]
+    fn render_hero_metadata(&self, state: &PlayState, area: Rect, frame: &mut Frame) {
+        if area.is_empty() {
+            return;
+        }
+
+        let has_visible_spectrum = self.spectrum.iter().any(|&v| v > 0.001);
+        let has_spectrum = has_visible_spectrum && area.height > 14;
+
+        // Determine if we have room for big text (need at least 3 rows + enough width).
+        let use_big_text = area.width >= 40 && area.height >= 16;
+        let title_height = if use_big_text {
+            big_text::BIG_TEXT_HEIGHT
+        } else {
+            1
+        };
+
+        let constraints: Vec<Constraint> = if has_spectrum {
+            vec![
+                Constraint::Fixed(title_height), // track title
+                Constraint::Fixed(1),            // artist
+                Constraint::Fixed(1),            // album
+                Constraint::Fixed(2),            // spacer
+                Constraint::Fixed(1),            // progress bar
+                Constraint::Fixed(1),            // status badges
+                Constraint::Fixed(1),            // spacer
+                Constraint::Min(3),              // spectrum
+                Constraint::Fixed(1),            // help
+            ]
+        } else {
+            vec![
+                Constraint::Fixed(title_height), // track title
+                Constraint::Fixed(1),            // artist
+                Constraint::Fixed(1),            // album
+                Constraint::Fixed(2),            // spacer
+                Constraint::Fixed(1),            // progress bar
+                Constraint::Fixed(1),            // status badges
+                Constraint::Min(0),              // spacer (absorbs remaining)
+                Constraint::Fixed(0),            // no spectrum
+                Constraint::Fixed(1),            // help
+            ]
+        };
+
+        let chunks = Flex::vertical().constraints(constraints).split(area);
+
+        // Track title — big block text or bold text.
+        match state.track {
+            Some(ref track) => {
+                if use_big_text {
+                    big_text::render_truncated(
+                        &track.name,
+                        chunks[0].x,
+                        chunks[0].y,
+                        chunks[0].width,
+                        self.theme.fg_primary,
+                        self.theme.bg_base,
+                        frame,
+                    );
+                } else {
+                    Paragraph::new(Line::from(Span::styled(
+                        &track.name,
+                        self.theme.track_name(),
+                    )))
+                    .render(chunks[0], frame);
+                }
+
+                // Artist — accent color.
+                let artists = format_artists(&track.artists);
+                Paragraph::new(Line::from(Span::styled(&artists, self.theme.artist())))
+                    .render(chunks[1], frame);
+
+                // Album — dim, italic.
+                Paragraph::new(Line::from(Span::styled(
+                    &track.album.name,
+                    self.theme.album_hero(),
+                )))
+                .render(chunks[2], frame);
+            }
+            None => {
+                Paragraph::new(Line::from(Span::styled("No track", self.theme.muted())))
+                    .render(chunks[0], frame);
+            }
+        }
+
+        // Hero progress bar.
+        self.render_hero_progress(state, chunks[4], frame);
+
+        // Status badges — subtle indicators.
+        render_status_badges(state, &self.theme, chunks[5], frame);
+
+        // Spectrum fills remaining space.
+        if has_spectrum && chunks[7].height >= 2 {
+            self.render_spectrum(chunks[7], frame);
+        }
+
+        render_help_line(
+            "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  t theme  q quit",
+            &self.theme,
+            chunks[8],
+            frame,
+        );
+    }
+
+    /// Render the hero progress bar: `elapsed ━━━━━━━━━━━━━━━░░░░░ total`.
+    ///
+    /// Thick, colored, first-class element — not a thin afterthought.
+    fn render_hero_progress(&self, state: &PlayState, area: Rect, frame: &mut Frame) {
+        if area.is_empty() {
+            return;
+        }
+
+        let total = state.track.as_ref().map_or(Duration::ZERO, |t| t.duration);
+        let progress = self.display_progress();
+        let ratio = if total.is_zero() {
+            0.0
+        } else {
+            (progress.as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0)
+        };
+
+        let elapsed_str = format_duration(progress);
+        let total_str = format_duration(total);
+
+        #[allow(clippy::cast_possible_truncation)]
+        let elapsed_w = (elapsed_str.len() + 1) as u16; // + space
+        #[allow(clippy::cast_possible_truncation)]
+        let total_w = (total_str.len() + 1) as u16; // + space
+
+        if area.width < elapsed_w + total_w + 8 {
+            // Too narrow — just show time text.
+            let label = format!("{elapsed_str} / {total_str}");
+            Paragraph::new(label)
+                .style(self.theme.progress_time())
+                .render(area, frame);
+            return;
+        }
+
+        let cols = Flex::horizontal()
+            .constraints([
+                Constraint::Fixed(elapsed_w),
+                Constraint::Min(1),
+                Constraint::Fixed(total_w),
+            ])
+            .split(area);
+
+        Paragraph::new(format!("{elapsed_str} "))
+            .style(self.theme.progress_time())
+            .render(cols[0], frame);
+
+        ProgressBar::new()
+            .ratio(ratio)
+            .style(Style::new().fg(self.theme.fg_secondary))
+            .gauge_style(self.theme.progress_filled())
+            .render(cols[1], frame);
+
+        Paragraph::new(format!(" {total_str}"))
+            .style(self.theme.progress_time())
+            .render(cols[2], frame);
     }
 
     fn render_spectrum(&self, area: Rect, frame: &mut Frame) {
@@ -2338,34 +2551,66 @@ fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
     state.select(Some(next));
 }
 
-fn render_track_info(state: &PlayState, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
-    let rows = Flex::vertical()
-        .constraints([
-            Constraint::Fixed(1),
-            Constraint::Fixed(1),
-            Constraint::Fixed(1),
-        ])
-        .split(area);
-
-    match state.track {
-        Some(ref track) => {
-            let artists = format_artists(&track.artists);
-            Paragraph::new(Line::from(Span::styled(&track.name, theme.track_name())))
-                .render(rows[0], frame);
-            Paragraph::new(Line::from(Span::styled(&artists, theme.artist())))
-                .render(rows[1], frame);
-            Paragraph::new(Line::from(Span::styled(&track.album.name, theme.album())))
-                .render(rows[2], frame);
-        }
-        None => {
-            Paragraph::new(Line::from(Span::styled("No track", theme.muted())))
-                .render(rows[0], frame);
-        }
-    }
-}
-
 fn render_help_line(text: &str, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
     Paragraph::new(text).style(theme.help()).render(area, frame);
+}
+
+/// Render subtle playback status badges (shuffle, repeat, volume).
+fn render_status_badges(state: &PlayState, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
+    if area.is_empty() {
+        return;
+    }
+
+    let mut spans: Vec<Span<'_>> = Vec::with_capacity(6);
+
+    // Playback state icon.
+    match state.status {
+        sp_core::PlaybackStatus::Playing => {
+            spans.push(Span::styled("▶ Playing", theme.playing()));
+        }
+        sp_core::PlaybackStatus::Paused => {
+            spans.push(Span::styled("⏸ Paused", theme.paused()));
+        }
+    }
+
+    spans.push(Span::styled("   ", theme.status_badge()));
+
+    // Volume.
+    spans.push(Span::styled(
+        format!("vol {}", state.volume),
+        theme.status_badge(),
+    ));
+
+    // Shuffle.
+    if state.shuffle == ShuffleState::On {
+        spans.push(Span::styled("  ·  ", theme.status_badge()));
+        spans.push(Span::styled("shuffle", theme.status_badge_active()));
+    }
+
+    // Repeat.
+    match state.repeat {
+        RepeatMode::Off => {}
+        RepeatMode::Track => {
+            spans.push(Span::styled("  ·  ", theme.status_badge()));
+            spans.push(Span::styled("repeat track", theme.status_badge_active()));
+        }
+        RepeatMode::Context => {
+            spans.push(Span::styled("  ·  ", theme.status_badge()));
+            spans.push(Span::styled("repeat all", theme.status_badge_active()));
+        }
+    }
+
+    Paragraph::new(Line::from_spans(spans)).render(area, frame);
+}
+
+/// Inset a rectangle by the given amounts on each side.
+fn inset(area: Rect, top: u16, right: u16, bottom: u16, left: u16) -> Rect {
+    Rect::new(
+        area.x + left,
+        area.y + top,
+        area.width.saturating_sub(left + right),
+        area.height.saturating_sub(top + bottom),
+    )
 }
 
 /// Clamp and round an `f64` into an `i32` range.

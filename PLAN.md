@@ -813,25 +813,27 @@ renders through the theme engine.
 This is the screen people stare at for hours. It should look like the
 album is playing, not like a form with fields.
 
-- [ ] Album art, large — this is the visual anchor. HalfBlock mode for
+- [x] Album art, large — this is the visual anchor. HalfBlock mode for
   color fidelity (Braille for resolution if HalfBlock looks bad). Size it
   generously — 30-50% of available space. Art IS the view.
 - [ ] Content-driven color — extract dominant color from album art. Tint
   the progress bar, accent color, or background region. Each album should
   feel visually distinct. Even a subtle wash behind the metadata area.
-- [ ] Dramatic typography — track title: bold, bright, maybe the largest
+  *(deferred — infrastructure in place via `album_art::dominant_color()`,
+  needs real album art data and theme engine integration)*
+- [x] Dramatic typography — track title: bold, bright, maybe the largest
   text we can render. Artist: medium weight, secondary color. Album: dim,
   italic. The hierarchy should be visible from across the room.
-- [ ] Progress bar as a hero element — thick, colored (accent or art-derived),
+- [x] Progress bar as a hero element — thick, colored (accent or art-derived),
   with elapsed/remaining flanking: `2:34 ━━━━━━━━━━━━━━━░░░░░ 4:12`.
   Not a thin afterthought.
-- [ ] Playback state as subtle indicators — small badges or icons for
+- [x] Playback state as subtle indicators — small badges or icons for
   shuffle, repeat, volume. Not dominating, just present. Like Spotify's
   small icons below the progress bar.
-- [ ] Spectrum / visualization fills remaining space — full-width below
+- [x] Spectrum / visualization fills remaining space — full-width below
   the metadata area. Adapts to available height. Color can follow the
   album's palette too.
-- [ ] No borders — let the art and typography define the space. Use
+- [x] No borders — let the art and typography define the space. Use
   vertical whitespace between sections (art, metadata, progress,
   visualization) instead of boxes.
 

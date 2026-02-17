@@ -494,6 +494,30 @@ impl Theme {
         Style::new().fg(self.debug_border_color)
     }
 
+    /// Album name in the hero view — dim, italic, recedes behind everything.
+    #[must_use]
+    pub fn album_hero(&self) -> Style {
+        Style::new().fg(self.fg_muted).attrs(StyleFlags::ITALIC)
+    }
+
+    /// Playback status badges — subtle indicators for shuffle/repeat/volume.
+    #[must_use]
+    pub fn status_badge(&self) -> Style {
+        Style::new().fg(self.fg_dim)
+    }
+
+    /// Active playback status badge — for enabled states (shuffle on, repeat on).
+    #[must_use]
+    pub fn status_badge_active(&self) -> Style {
+        Style::new().fg(self.accent)
+    }
+
+    /// Hero progress bar elapsed/total time labels.
+    #[must_use]
+    pub fn progress_time(&self) -> Style {
+        Style::new().fg(self.fg_muted)
+    }
+
     // Utility methods
 
     /// Interpolate a color between [`spectrum_low`](Self::spectrum_low) and
