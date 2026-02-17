@@ -1,13 +1,9 @@
-use std::time::Duration;
-
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use sp_client::Client;
 use sp_client::ClientError;
-use sp_core::Artist;
 use sp_core::DeviceInfo;
-use sp_core::DeviceType;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
@@ -15,6 +11,8 @@ use sp_core::SearchResults;
 use sp_core::ShuffleState;
 use sp_core::Track;
 use sp_core::Volume;
+use sp_core::fmt::format_artists;
+use sp_core::fmt::format_duration;
 use sp_protocol::Request;
 use sp_protocol::Response;
 use sp_protocol::ResponseError;
@@ -340,8 +338,7 @@ fn print_devices(devices: &[DeviceInfo]) {
         };
         println!(
             "{marker}{} ({}){active_label}",
-            device.name,
-            format_device_type(device.device_type),
+            device.name, device.device_type,
         );
     }
 }
@@ -349,27 +346,9 @@ fn print_devices(devices: &[DeviceInfo]) {
 fn format_device_list(devices: &[DeviceInfo]) -> String {
     devices
         .iter()
-        .map(|d| format!("  {} ({})", d.name, format_device_type(d.device_type)))
+        .map(|d| format!("  {} ({})", d.name, d.device_type))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn format_artists(artists: &[Artist]) -> String {
-    if artists.is_empty() {
-        return "Unknown Artist".to_string();
-    }
-    artists
-        .iter()
-        .map(|a| a.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn format_duration(d: Duration) -> String {
-    let total_secs = d.as_secs();
-    let minutes = total_secs / 60;
-    let seconds = total_secs % 60;
-    format!("{minutes}:{seconds:02}")
 }
 
 fn format_status_icon(status: PlaybackStatus) -> &'static str {
@@ -394,67 +373,11 @@ fn format_repeat(repeat: RepeatMode) -> &'static str {
     }
 }
 
-fn format_device_type(dt: DeviceType) -> &'static str {
-    match dt {
-        DeviceType::Computer => "Computer",
-        DeviceType::Smartphone => "Smartphone",
-        DeviceType::Speaker => "Speaker",
-        DeviceType::Other => "Other",
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use sp_core::DeviceType;
+
     use super::*;
-
-    #[test]
-    fn format_duration_zero() {
-        assert_eq!(format_duration(Duration::ZERO), "0:00");
-    }
-
-    #[test]
-    fn format_duration_seconds_only() {
-        assert_eq!(format_duration(Duration::from_secs(45)), "0:45");
-    }
-
-    #[test]
-    fn format_duration_minutes_and_seconds() {
-        assert_eq!(format_duration(Duration::from_secs(210)), "3:30");
-    }
-
-    #[test]
-    fn format_duration_pads_seconds() {
-        assert_eq!(format_duration(Duration::from_secs(61)), "1:01");
-    }
-
-    #[test]
-    fn format_artists_single() {
-        let artists = vec![Artist {
-            id: sp_core::ArtistId::new("a1".to_string()),
-            name: "Adele".to_string(),
-        }];
-        assert_eq!(format_artists(&artists), "Adele");
-    }
-
-    #[test]
-    fn format_artists_multiple() {
-        let artists = vec![
-            Artist {
-                id: sp_core::ArtistId::new("a1".to_string()),
-                name: "Artist One".to_string(),
-            },
-            Artist {
-                id: sp_core::ArtistId::new("a2".to_string()),
-                name: "Artist Two".to_string(),
-            },
-        ];
-        assert_eq!(format_artists(&artists), "Artist One, Artist Two");
-    }
-
-    #[test]
-    fn format_artists_empty() {
-        assert_eq!(format_artists(&[]), "Unknown Artist");
-    }
 
     #[test]
     fn format_status_icons() {
@@ -476,10 +399,10 @@ mod tests {
     }
 
     #[test]
-    fn format_device_type_values() {
-        assert_eq!(format_device_type(DeviceType::Computer), "Computer");
-        assert_eq!(format_device_type(DeviceType::Smartphone), "Smartphone");
-        assert_eq!(format_device_type(DeviceType::Speaker), "Speaker");
-        assert_eq!(format_device_type(DeviceType::Other), "Other");
+    fn device_type_display() {
+        assert_eq!(DeviceType::Computer.to_string(), "Computer");
+        assert_eq!(DeviceType::Smartphone.to_string(), "Smartphone");
+        assert_eq!(DeviceType::Speaker.to_string(), "Speaker");
+        assert_eq!(DeviceType::Other.to_string(), "Other");
     }
 }

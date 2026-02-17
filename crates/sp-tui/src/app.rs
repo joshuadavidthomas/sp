@@ -1601,8 +1601,7 @@ impl TuiApp {
                     };
                     ListItem::new(format!(
                         "{} ({}){active}",
-                        dev.name,
-                        format_device_type(dev.device_type),
+                        dev.name, dev.device_type,
                     ))
                 })
                 .collect();
@@ -2342,15 +2341,6 @@ fn write_colored(
 
 fn usize_to_u32(val: usize) -> u32 {
     u32::try_from(val).unwrap_or(u32::MAX)
-}
-
-fn format_device_type(dt: sp_core::DeviceType) -> &'static str {
-    match dt {
-        sp_core::DeviceType::Computer => "Computer",
-        sp_core::DeviceType::Smartphone => "Smartphone",
-        sp_core::DeviceType::Speaker => "Speaker",
-        sp_core::DeviceType::Other => "Other",
-    }
 }
 
 #[cfg(test)]

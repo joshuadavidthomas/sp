@@ -1,3 +1,4 @@
+pub mod fmt;
 mod id;
 mod model;
 mod provider;

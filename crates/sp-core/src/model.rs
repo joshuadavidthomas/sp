@@ -167,6 +167,17 @@ pub enum DeviceType {
     Other,
 }
 
+impl fmt::Display for DeviceType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Computer => f.write_str("Computer"),
+            Self::Smartphone => f.write_str("Smartphone"),
+            Self::Speaker => f.write_str("Speaker"),
+            Self::Other => f.write_str("Other"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
