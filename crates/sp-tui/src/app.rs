@@ -1146,25 +1146,31 @@ impl TuiApp {
 
     fn pop_library_breadcrumb(&mut self) -> Cmd<Msg> {
         if let Some(crumb) = self.library_breadcrumb.pop() {
+            // Drill-down views (AlbumTracks, PlaylistTracks) overwrite the
+            // shared library_tracks/library_albums storage, so we must
+            // re-fetch when returning to any previous view. The breadcrumb
+            // records the selection index to restore after the data arrives.
             match &crumb.view {
                 LibraryView::SavedTracks => {
                     self.library_view = crumb.view;
                     self.library_tracks_list_state
                         .select(crumb.selected.or(Some(0)));
-                    // Data is still loaded from the previous fetch.
-                    Cmd::none()
+                    self.library_tracks_offset = 0;
+                    self.bridge.cmd_get_saved_tracks(0, LIBRARY_PAGE_SIZE)
                 }
                 LibraryView::SavedAlbums => {
                     self.library_view = crumb.view;
                     self.library_albums_list_state
                         .select(crumb.selected.or(Some(0)));
-                    Cmd::none()
+                    self.library_albums_offset = 0;
+                    self.bridge.cmd_get_saved_albums(0, LIBRARY_PAGE_SIZE)
                 }
                 LibraryView::SavedPlaylists => {
                     self.library_view = crumb.view;
                     self.library_playlists_list_state
                         .select(crumb.selected.or(Some(0)));
-                    Cmd::none()
+                    self.library_playlists_offset = 0;
+                    self.bridge.cmd_get_saved_playlists(0, LIBRARY_PAGE_SIZE)
                 }
                 LibraryView::AlbumTracks { album_id, .. } => {
                     let id = album_id.clone();
