@@ -1,6 +1,6 @@
 //! Block-character "big text" renderer.
 //!
-//! Renders text using a 3×5 pixel font with half-block characters (`▀`, `▄`, `█`).
+//! Renders text using a 3×5 pixel font with half-block characters.
 //! Each glyph is 3 columns × 5 rows of on/off pixels, packed into 3 terminal
 //! rows using half-block rendering (2 pixel rows per terminal row).
 //!
@@ -11,6 +11,11 @@
 use ftui::PackedRgba;
 use ftui::render::cell::Cell;
 use ftui::render::frame::Frame;
+
+// Half-block characters used for 2-pixel-per-cell rendering.
+const FULL_BLOCK: char = '█';
+const UPPER_HALF_BLOCK: char = '▀';
+const LOWER_HALF_BLOCK: char = '▄';
 
 /// Width of each glyph in terminal columns (3 glyph + 1 gap).
 const GLYPH_ADVANCE: u16 = 4;
@@ -37,7 +42,10 @@ fn glyph(ch: char) -> [u8; 5] {
         'J' => [0b001, 0b001, 0b001, 0b101, 0b010],
         'K' => [0b101, 0b110, 0b100, 0b110, 0b101],
         'L' => [0b100, 0b100, 0b100, 0b100, 0b111],
-        'M' | 'N' => [0b101, 0b111, 0b111, 0b101, 0b101],
+        //       M: top corners, fill row 1, middle col row 2, then straight down
+        'M' => [0b101, 0b111, 0b111, 0b101, 0b101],
+        //       N: top corners, left+all row 1, both+right row 2, then straight down
+        'N' => [0b101, 0b111, 0b101, 0b101, 0b101],
         'O' | '0' => [0b010, 0b101, 0b101, 0b101, 0b010],
         'P' => [0b110, 0b101, 0b110, 0b100, 0b100],
         'Q' => [0b010, 0b101, 0b101, 0b110, 0b011],
@@ -71,23 +79,6 @@ fn glyph(ch: char) -> [u8; 5] {
         '&' => [0b010, 0b101, 0b010, 0b101, 0b011],
         _ => [0b000, 0b000, 0b000, 0b000, 0b000],
     }
-}
-
-/// Compute the terminal width that `text` would occupy in big text.
-///
-/// Each character is 3 columns wide with a 1-column gap, except the
-/// last character which has no trailing gap.
-#[must_use]
-#[allow(dead_code)]
-pub(crate) fn big_text_width(text: &str) -> u16 {
-    let count = text.chars().count();
-    if count == 0 {
-        return 0;
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    let w = (count as u16) * GLYPH_ADVANCE;
-    // Remove the trailing gap from the last character.
-    w.saturating_sub(1)
 }
 
 /// Render big text truncated to fit within `max_width` columns.
@@ -128,9 +119,9 @@ pub(crate) fn render_truncated(
                 }
 
                 let (ch_out, fg_out, bg_out) = match (top_on, bot_on) {
-                    (true, true) => ('█', fg, bg),
-                    (true, false) => ('▀', fg, bg),
-                    (false, true) => ('▄', fg, bg),
+                    (true, true) => (FULL_BLOCK, fg, bg),
+                    (true, false) => (UPPER_HALF_BLOCK, fg, bg),
+                    (false, true) => (LOWER_HALF_BLOCK, fg, bg),
                     (false, false) => (' ', bg, bg),
                 };
                 frame.buffer.set(
@@ -143,7 +134,7 @@ pub(crate) fn render_truncated(
         cx += GLYPH_ADVANCE;
     }
     // Strip the trailing inter-glyph gap from the last character so the
-    // return value matches big_text_width (visual footprint, not cursor advance).
+    // return value matches the visual footprint, not cursor advance.
     let advance = cx.saturating_sub(x);
     if advance > 0 { advance - 1 } else { 0 }
 }
@@ -152,6 +143,20 @@ pub(crate) fn render_truncated(
 mod tests {
     use super::*;
 
+    /// Compute the terminal width that `text` would occupy in big text.
+    ///
+    /// Each character is 3 columns wide with a 1-column gap, except the
+    /// last character which has no trailing gap.
+    fn big_text_width(text: &str) -> u16 {
+        let count = text.chars().count();
+        if count == 0 {
+            return 0;
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let w = (count as u16) * GLYPH_ADVANCE;
+        w.saturating_sub(1)
+    }
+
     #[test]
     fn big_text_width_empty() {
         assert_eq!(big_text_width(""), 0);
@@ -159,19 +164,16 @@ mod tests {
 
     #[test]
     fn big_text_width_single_char() {
-        // 1 char = 3 cols (no trailing gap)
         assert_eq!(big_text_width("A"), 3);
     }
 
     #[test]
     fn big_text_width_multiple_chars() {
-        // 3 chars = 3*4 - 1 = 11 cols
         assert_eq!(big_text_width("ABC"), 11);
     }
 
     #[test]
     fn big_text_width_with_space() {
-        // Space is still a glyph (blank 3 cols)
         assert_eq!(big_text_width("A B"), 11);
     }
 
@@ -191,11 +193,19 @@ mod tests {
     #[test]
     fn glyph_a_has_expected_shape() {
         let a = glyph('A');
-        // Row 0: .#. (center pixel on)
         assert_eq!(a[0], 0b010);
-        // Row 1: #.# (left and right on)
         assert_eq!(a[1], 0b101);
-        // Row 2: ### (all on)
         assert_eq!(a[2], 0b111);
+    }
+
+    #[test]
+    fn glyph_m_and_n_are_distinct() {
+        let m = glyph('M');
+        let n = glyph('N');
+        assert_ne!(m, n, "M and N should have distinct glyphs");
+        // M has filled middle rows (the "bridge" of the M)
+        assert_eq!(m[2], 0b111);
+        // N does not fill the middle row
+        assert_eq!(n[2], 0b101);
     }
 }
