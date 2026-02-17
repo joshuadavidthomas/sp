@@ -249,7 +249,7 @@ fn render_immersive(
     art: Option<&AlbumArt>,
     theme: &Theme,
     art_renderer: &ArtRenderer,
-    _spectrum: &SpectrumState<'_>,
+    spectrum: &SpectrumState<'_>,
     area: Rect,
     frame: &mut Frame,
 ) {
@@ -281,31 +281,99 @@ fn render_immersive(
         }
     }
 
-    // Big text title.
-    let use_big_text = area.width >= 40 && area.height >= 14;
+    // Adaptive layout: big text only when at least 70% of the title is visible.
+    // Fall back to normal single-line text when the title would be heavily truncated.
+    let title_text = state.track.as_ref().map_or("", |t| t.name.as_str());
+    let big_w = big_text::big_text_width(title_text);
+    let use_big_text = area.height >= 18 && big_w > 0 && area.width >= big_w * 7 / 10;
     let title_h = if use_big_text {
         big_text::BIG_TEXT_HEIGHT
     } else {
         1
     };
 
-    // Total content height: title + gap + artist + album + gap + progress + time + gap + controls
-    let content_h = title_h + 2 + 1 + 1 + 2 + 1 + 1 + 1 + 1;
-    // Center vertically, biased slightly above center.
-    let start_y = area.y + area.height.saturating_sub(content_h + 2) / 2;
-    let mut cy = start_y;
+    // Adaptive spacing based on terminal height.
+    let spacer_lg = if area.height >= 30 {
+        2
+    } else {
+        u16::from(area.height >= 20)
+    };
+    let spacer_sm = u16::from(area.height >= 16);
 
-    // Progress/controls use a fixed centered width.
+    // Show spectrum when there's enough vertical space.
+    let has_visible_spectrum = spectrum.bands.iter().any(|&v| v > 0.001);
+    let show_spectrum = has_visible_spectrum && area.height >= 20;
+    let spectrum_h: u16 = if show_spectrum {
+        (area.height / 4).clamp(3, 8)
+    } else {
+        0
+    };
+
+    // Metadata height: title + gap + artist + album + gap + progress + time + gap + controls.
+    let meta_h = title_h + spacer_lg + 1 + 1 + spacer_lg + 1 + 1 + spacer_sm + 1;
+
+    // Total content = metadata + optional gap + spectrum.
+    let total_h = meta_h
+        + if show_spectrum {
+            spacer_lg + spectrum_h
+        } else {
+            0
+        };
+
     let bar_w = area.width.min(60);
     let bar_x = area.x + (area.width.saturating_sub(bar_w)) / 2;
+    let start_y = area.y + area.height.saturating_sub(total_h + 2) / 2;
 
-    // Helper: center text horizontally in the area.
+    let cy = render_immersive_content(
+        state,
+        display_progress,
+        theme,
+        use_big_text,
+        title_h,
+        spacer_lg,
+        spacer_sm,
+        bar_w,
+        bar_x,
+        area,
+        start_y,
+        frame,
+    );
+
+    // Spectrum at the bottom, centered.
+    if show_spectrum && cy + spacer_lg < area.bottom() {
+        let sy = cy + spacer_lg;
+        let remaining = area.bottom().saturating_sub(sy);
+        let sh = remaining.min(spectrum_h);
+        if sh >= 2 {
+            render_spectrum(spectrum, theme, Rect::new(bar_x, sy, bar_w, sh), frame);
+        }
+    }
+}
+
+/// Render immersive content (title, artist, album, progress, controls).
+///
+/// Returns the y position after the last rendered row.
+#[allow(clippy::too_many_arguments)]
+fn render_immersive_content(
+    state: &PlayState,
+    display_progress: Duration,
+    theme: &Theme,
+    use_big_text: bool,
+    title_h: u16,
+    spacer_lg: u16,
+    spacer_sm: u16,
+    bar_w: u16,
+    bar_x: u16,
+    area: Rect,
+    start_y: u16,
+    frame: &mut Frame,
+) -> u16 {
+    let mut cy = start_y;
     let center_x = |text_w: u16| -> u16 { area.x + area.width.saturating_sub(text_w) / 2 };
 
     // Title.
     if let Some(ref track) = state.track {
         if use_big_text {
-            // Compute big text width to center it.
             let title_w = big_text::big_text_width(&track.name);
             let tx = center_x(title_w);
             big_text::render_truncated(
@@ -319,10 +387,9 @@ fn render_immersive(
         } else {
             #[allow(clippy::cast_possible_truncation)]
             let tw = track.name.chars().count() as u16;
-            let tx = center_x(tw);
-            write_text_over_art(&track.name, theme.fg_primary, tx, cy, tw, frame);
+            write_text_over_art(&track.name, theme.fg_primary, center_x(tw), cy, tw, frame);
         }
-        cy += title_h + 2; // title + gap
+        cy += title_h + spacer_lg;
 
         // Artist — centered.
         let artists = format_artists(&track.artists);
@@ -342,16 +409,16 @@ fn render_immersive(
             alw,
             frame,
         );
-        cy += 3; // album + gap
+        cy += 1 + spacer_lg;
     } else {
         let msg = "No track";
         #[allow(clippy::cast_possible_truncation)]
         let mw = msg.len() as u16;
         write_text_over_art(msg, theme.fg_dim, center_x(mw), cy, mw, frame);
-        cy += title_h + 5;
+        cy += title_h + spacer_lg + 2 + spacer_lg;
     }
 
-    // Progress ━●━ — centered, fixed width.
+    // Progress ━●━.
     let total = state.track.as_ref().map_or(Duration::ZERO, |t| t.duration);
     let ratio = if total.is_zero() {
         0.0
@@ -361,25 +428,26 @@ fn render_immersive(
     write_progress_over_art(ratio, theme, bar_x, cy, bar_w, frame);
     cy += 1;
 
-    // Time labels — flanking the progress bar.
+    // Time labels.
     let elapsed_str = format_duration(display_progress);
     let total_str = format_duration(total);
     write_text_over_art(&elapsed_str, theme.fg_muted, bar_x, cy, bar_w, frame);
     #[allow(clippy::cast_possible_truncation)]
     let total_x = bar_x + bar_w.saturating_sub(total_str.chars().count() as u16);
     write_text_over_art(&total_str, theme.fg_muted, total_x, cy, bar_w, frame);
-    cy += 2;
+    cy += 1 + spacer_sm;
 
-    // Controls — centered, each part colored individually.
+    // Controls — centered.
     let (icon, icon_fg) = match state.status {
         PlaybackStatus::Playing => ("▶", theme.accent),
         PlaybackStatus::Paused => ("‖", theme.accent_warning),
     };
-    let ctrl_w = 13_u16; // ⟨⟨    ▶    ⟩⟩ = 2+4+1+4+2 = 13 display cols
+    let ctrl_w = 13_u16;
     let cx = center_x(ctrl_w);
     write_text_over_art("⟨⟨", theme.fg_muted, cx, cy, 2, frame);
     write_text_over_art(icon, icon_fg, cx + 6, cy, 1, frame);
     write_text_over_art("⟩⟩", theme.fg_muted, cx + 11, cy, 2, frame);
+    cy + 1
 }
 
 /// Write text over existing content with transparent background.
@@ -460,8 +528,10 @@ fn render_hero_metadata(
     let has_visible_spectrum = spectrum.bands.iter().any(|&v| v > 0.001);
     let has_spectrum = has_visible_spectrum && area.height > 16;
 
-    // Big text when there's enough room.
-    let use_big_text = area.width >= 40 && area.height >= 18;
+    // Big text when at least 70% of the title fits.
+    let title_text = state.track.as_ref().map_or("", |t| t.name.as_str());
+    let big_w = big_text::big_text_width(title_text);
+    let use_big_text = area.height >= 18 && big_w > 0 && area.width >= big_w * 7 / 10;
     let title_height = if use_big_text {
         big_text::BIG_TEXT_HEIGHT
     } else {
