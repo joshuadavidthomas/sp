@@ -837,6 +837,134 @@ album is playing, not like a form with fields.
   vertical whitespace between sections (art, metadata, progress,
   visualization) instead of boxes.
 
+### 4.5.3.1 Real album art
+
+The hero view allocates 40% of the screen to album art that is currently
+a procedural diamond pattern generated from a hash of the album ID. Spotify
+hands us actual cover art URLs in every track/album response (`Album.images`
+is already `Vec<String>` populated by `sp-spotify::convert`). We need to
+fetch, decode, cache, and render the real images.
+
+#### Architecture
+
+The image URLs are public Spotify CDN links (e.g.,
+`https://i.scdn.co/image/...`) — no auth required to fetch them. Two
+viable approaches:
+
+**Option A: Daemon-side fetch + protocol delivery.** Daemon fetches
+images, caches on disk, sends raw RGB pixels (or a cache path) via a new
+`Response::AlbumArt` variant. Keeps the "TUI only talks to daemon" rule
+strict. Downside: binary image data over the JSON protocol is clunky
+(base64 bloat or a second binary channel).
+
+**Option B: TUI-side fetch from public CDN.** The TUI fetches images
+directly from the public CDN URL that's already in the `Album.images`
+field it receives via `StateChanged`. No auth needed — these are
+unauthenticated CDN links. The daemon boundary isn't breached because the
+TUI isn't calling the Spotify API; it's fetching a static asset from a
+public URL included in data it already has. Downside: TUI gains an HTTP
+dependency.
+
+**Decision: Option B.** The URLs are already in the TUI's hands via
+`PlayState.track.album.images`. Fetching a public CDN image is no
+different from loading a file — it's data retrieval, not API interaction.
+This avoids protocol changes, binary encoding overhead, and new daemon
+complexity. The fetch happens in a background task; the TUI renders the
+procedural placeholder until the real image arrives.
+
+#### Where each piece lives
+
+| Component | Crate | Rationale |
+|---|---|---|
+| `Album.images` URLs | **sp-core** | Already exists — populated by sp-spotify convert |
+| Image fetch + decode | **sp-tui** | Async background task, caches decoded pixels |
+| Disk cache | **sp-tui** | `$XDG_CACHE_HOME/sp/art/{hash}.rgb` — avoid re-fetching |
+| `ArtRenderer` update | **sp-tui** (widgets) | Sample real pixels instead of procedural pattern |
+| Dominant color extraction | **sp-tui** (widgets) | Simple average or k-means on decoded pixels |
+
+#### New workspace dependencies
+
+| Crate | Use |
+|---|---|
+| `image` | JPEG/PNG decode to RGB pixels (`image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }`) |
+| `reqwest` | HTTP fetch (already a transitive dep via rspotify — `reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }`) |
+
+#### Step 1: Image fetch and decode
+
+- [ ] Add `reqwest` and `image` to workspace deps, wire into sp-tui
+- [ ] `AlbumArt` type — holds decoded RGB pixel buffer + dimensions
+- [ ] Async fetch function: URL → HTTP GET → decode JPEG/PNG → resize
+  to ~64×64 (terminal art doesn't need more) → return `AlbumArt`
+- [ ] Pick the best image URL from `Album.images` — Spotify provides
+  multiple sizes (640, 300, 64); pick ~300px as a good source for
+  64×64 terminal rendering
+
+##### Step 1 Tests
+
+- [ ] Decode a known-good embedded JPEG/PNG byte slice → correct
+  dimensions and non-zero pixel data
+- [ ] Missing/empty images list → returns None (graceful fallback)
+- [ ] Resize to 64×64 produces correct dimensions
+
+#### Step 2: Disk cache
+
+- [ ] Cache directory at `$XDG_CACHE_HOME/sp/art/`
+- [ ] Cache key: SHA-256 hash of the image URL → `{hash}.rgb`
+- [ ] On fetch: check cache first, skip HTTP if cached
+- [ ] On decode: write decoded pixels to cache
+- [ ] No cache eviction for now (album art is small — 64×64×3 = ~12KB
+  per image, 1000 albums = ~12MB)
+
+##### Step 2 Tests
+
+- [ ] Cache miss → fetches and writes to disk
+- [ ] Cache hit → reads from disk, no HTTP request
+- [ ] Corrupt cache file → re-fetches
+
+#### Step 3: Wire into TUI
+
+- [ ] `TuiApp` state: `current_art: Option<AlbumArt>`, `art_album_id: Option<AlbumId>`
+- [ ] On `StateChanged` / `GotState`: if album ID changed, spawn
+  background fetch task (`Cmd::task`)
+- [ ] New `Msg::AlbumArtLoaded(AlbumId, AlbumArt)` — stores pixels,
+  triggers re-render
+- [ ] Guard: only apply if `art_album_id` still matches (user may have
+  skipped tracks while fetch was in-flight)
+
+##### Step 3 Tests
+
+- [ ] Track change triggers art fetch
+- [ ] Stale art (wrong album ID) is discarded
+- [ ] Missing art falls back to procedural placeholder
+
+#### Step 4: Render real pixels
+
+- [ ] Update `ArtRenderer::render_cover` to accept `Option<&AlbumArt>`
+- [ ] When `Some(art)`: sample real RGB pixels with the existing
+  cover-scaling algorithm (scale + center-crop already implemented)
+- [ ] When `None`: fall back to current procedural art (hue from album ID)
+- [ ] HalfBlock rendering is already correct — just swap the pixel source
+
+##### Step 4 Tests
+
+- [ ] Renderer produces non-uniform output with real pixel data
+- [ ] Fallback to procedural art when no image available
+- [ ] Cover-scaling math unchanged (existing tests still pass)
+
+#### Step 5: Dominant color extraction (unblocks 4.5.1 Step 6)
+
+- [ ] Extract dominant color from decoded album art pixels — simple
+  weighted average of brightest quadrant, or basic k-means with k=2
+- [ ] Expose as `AlbumArt::dominant_color() -> PackedRgba`
+- [ ] This unblocks the deferred "content-driven color" work in 4.5.1
+  Step 6 and 4.5.3
+
+##### Step 5 Tests
+
+- [ ] Pure red image → dominant color near red
+- [ ] Grayscale image → neutral dominant color
+- [ ] Dominant color is deterministic for same input
+
 ### 4.5.4 Track lists — tables, not strings
 
 Every list of tracks (search results, queue, library, playlists) should
