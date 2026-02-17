@@ -263,24 +263,28 @@ fn render_immersive(
     art_renderer.render_cover(area, hue, art, frame);
 
     // Dim the art for readability.
+    //
+    // Half-block art cells encode two pixel rows: fg = top pixel,
+    // bg = bottom pixel. When text overwrites a cell, the character
+    // replaces ▀/▄ and the fg is lost — only bg survives (via
+    // compositing). To avoid a visible brightness discontinuity,
+    // blend both pixels into one uniform dimmed color and store it
+    // in bg (with a space character), so that overwriting text sees
+    // exactly the same background as surrounding art cells.
+    let dim_factor = 0.25;
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
             if let Some(cell) = frame.buffer.get(x, y) {
-                let mut dimmed = *cell;
-                dimmed.fg = super::dim_color(cell.fg, 0.3);
-                dimmed.bg = super::dim_color(cell.bg, 0.2);
-                frame.buffer.set(x, y, dimmed);
+                let blended = super::blend_and_dim(cell.fg, cell.bg, dim_factor);
+                frame
+                    .buffer
+                    .set(x, y, Cell::from_char(' ').with_bg(blended));
             }
         }
     }
 
-    // Compute vertical layout. Content centered vertically.
-    let pad_x = 4_u16;
-    let content_w = area.width.saturating_sub(pad_x * 2);
-    let content_x = area.x + pad_x;
-
     // Big text title.
-    let use_big_text = content_w >= 40 && area.height >= 14;
+    let use_big_text = area.width >= 40 && area.height >= 14;
     let title_h = if use_big_text {
         big_text::BIG_TEXT_HEIGHT
     } else {
@@ -293,97 +297,105 @@ fn render_immersive(
     let start_y = area.y + area.height.saturating_sub(content_h + 2) / 2;
     let mut cy = start_y;
 
+    // Progress/controls use a fixed centered width.
+    let bar_w = area.width.min(60);
+    let bar_x = area.x + (area.width.saturating_sub(bar_w)) / 2;
+
+    // Helper: center text horizontally in the area.
+    let center_x = |text_w: u16| -> u16 { area.x + area.width.saturating_sub(text_w) / 2 };
+
     // Title.
     if let Some(ref track) = state.track {
         if use_big_text {
-            big_text::render_truncated_over(
+            // Compute big text width to center it.
+            let title_w = big_text::big_text_width(&track.name);
+            let tx = center_x(title_w);
+            big_text::render_truncated(
                 &track.name,
-                content_x,
+                tx,
                 cy,
-                content_w,
+                area.width.saturating_sub(tx.saturating_sub(area.x)),
                 theme.fg_primary,
                 frame,
             );
         } else {
-            write_text_over_art(
-                &track.name,
-                theme.fg_primary,
-                content_x,
-                cy,
-                content_w,
-                frame,
-            );
+            #[allow(clippy::cast_possible_truncation)]
+            let tw = track.name.chars().count() as u16;
+            let tx = center_x(tw);
+            write_text_over_art(&track.name, theme.fg_primary, tx, cy, tw, frame);
         }
         cy += title_h + 2; // title + gap
 
-        // Artist.
+        // Artist — centered.
         let artists = format_artists(&track.artists);
-        write_text_over_art(&artists, theme.accent, content_x, cy, content_w, frame);
+        #[allow(clippy::cast_possible_truncation)]
+        let aw = artists.chars().count() as u16;
+        write_text_over_art(&artists, theme.accent, center_x(aw), cy, aw, frame);
         cy += 1;
 
-        // Album.
+        // Album — centered.
+        #[allow(clippy::cast_possible_truncation)]
+        let alw = track.album.name.chars().count() as u16;
         write_text_over_art(
             &track.album.name,
             theme.fg_muted,
-            content_x,
+            center_x(alw),
             cy,
-            content_w,
+            alw,
             frame,
         );
         cy += 3; // album + gap
     } else {
-        write_text_over_art("No track", theme.fg_dim, content_x, cy, content_w, frame);
+        let msg = "No track";
+        #[allow(clippy::cast_possible_truncation)]
+        let mw = msg.len() as u16;
+        write_text_over_art(msg, theme.fg_dim, center_x(mw), cy, mw, frame);
         cy += title_h + 5;
     }
 
-    // Progress ━●━.
+    // Progress ━●━ — centered, fixed width.
     let total = state.track.as_ref().map_or(Duration::ZERO, |t| t.duration);
     let ratio = if total.is_zero() {
         0.0
     } else {
         (display_progress.as_secs_f64() / total.as_secs_f64()).clamp(0.0, 1.0)
     };
-    write_progress_over_art(ratio, theme, content_x, cy, content_w, frame);
+    write_progress_over_art(ratio, theme, bar_x, cy, bar_w, frame);
     cy += 1;
 
-    // Time labels.
+    // Time labels — flanking the progress bar.
     let elapsed_str = format_duration(display_progress);
     let total_str = format_duration(total);
-    write_text_over_art(
-        &elapsed_str,
-        theme.fg_muted,
-        content_x,
-        cy,
-        content_w,
-        frame,
-    );
+    write_text_over_art(&elapsed_str, theme.fg_muted, bar_x, cy, bar_w, frame);
     #[allow(clippy::cast_possible_truncation)]
-    let total_x = content_x + content_w.saturating_sub(total_str.len() as u16);
-    write_text_over_art(&total_str, theme.fg_muted, total_x, cy, content_w, frame);
+    let total_x = bar_x + bar_w.saturating_sub(total_str.chars().count() as u16);
+    write_text_over_art(&total_str, theme.fg_muted, total_x, cy, bar_w, frame);
     cy += 2;
 
-    // Controls.
+    // Controls — centered, each part colored individually.
     let (icon, icon_fg) = match state.status {
         PlaybackStatus::Playing => ("▶", theme.accent),
         PlaybackStatus::Paused => ("‖", theme.accent_warning),
     };
-    // Build controls string and write it.
-    let controls = format!("⟨⟨    {icon}    ⟩⟩");
-    write_text_over_art(&controls, icon_fg, content_x, cy, content_w, frame);
-    // Overwrite the ⟨⟨ and ⟩⟩ with muted color.
-    write_text_over_art("⟨⟨", theme.fg_muted, content_x, cy, 2, frame);
-    let skip_end_x = content_x + super::text_width(controls.len()) - 2;
-    write_text_over_art("⟩⟩", theme.fg_muted, skip_end_x, cy, 2, frame);
+    let ctrl_w = 13_u16; // ⟨⟨    ▶    ⟩⟩ = 2+4+1+4+2 = 13 display cols
+    let cx = center_x(ctrl_w);
+    write_text_over_art("⟨⟨", theme.fg_muted, cx, cy, 2, frame);
+    write_text_over_art(icon, icon_fg, cx + 6, cy, 1, frame);
+    write_text_over_art("⟩⟩", theme.fg_muted, cx + 11, cy, 2, frame);
 
-    // Help line — always at the very bottom.
+    // Help line — always at the very bottom, centered.
     let help = "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  i immersive  q quit";
+    #[allow(clippy::cast_possible_truncation)]
+    let hw = help.chars().count() as u16;
     let help_y = area.bottom().saturating_sub(1);
-    write_text_over_art(help, theme.fg_disabled, content_x, help_y, content_w, frame);
+    write_text_over_art(help, theme.fg_disabled, center_x(hw), help_y, hw, frame);
 }
 
-/// Write text into the frame buffer preserving existing cell backgrounds.
+/// Write text over existing content with transparent background.
 ///
-/// Used by the immersive layout to paint text over dimmed album art.
+/// ftui's `Buffer::set()` composites via Porter-Duff `SourceOver`:
+/// `TRANSPARENT.over(existing_bg) = existing_bg`. The dimmed album
+/// art background shows through automatically.
 fn write_text_over_art(text: &str, fg: PackedRgba, x: u16, y: u16, max_w: u16, frame: &mut Frame) {
     for (i, ch) in text.chars().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
@@ -391,16 +403,15 @@ fn write_text_over_art(text: &str, fg: PackedRgba, x: u16, y: u16, max_w: u16, f
         if col >= max_w {
             break;
         }
-        let cx = x + col;
-        if let Some(existing) = frame.buffer.get(cx, y) {
-            frame
-                .buffer
-                .set(cx, y, Cell::from_char(ch).with_fg(fg).with_bg(existing.bg));
-        }
+        // Cell::from_char defaults to bg=TRANSPARENT (alpha=0).
+        // Buffer::set composites: TRANSPARENT.over(art_bg) = art_bg.
+        frame
+            .buffer
+            .set(x + col, y, Cell::from_char(ch).with_fg(fg));
     }
 }
 
-/// Write a ━●━ progress bar preserving existing cell backgrounds.
+/// Write a ━●━ progress bar with transparent background.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn write_progress_over_art(
     ratio: f64,
@@ -414,7 +425,6 @@ fn write_progress_over_art(
     let knob_pos = filled.min(width.saturating_sub(1));
 
     for col in 0..width {
-        let cx = x + col;
         let (ch, fg) = if col == knob_pos {
             ('●', theme.fg_primary)
         } else if col < filled {
@@ -422,11 +432,9 @@ fn write_progress_over_art(
         } else {
             ('━', theme.progress_bar_bg)
         };
-        if let Some(existing) = frame.buffer.get(cx, y) {
-            frame
-                .buffer
-                .set(cx, y, Cell::from_char(ch).with_fg(fg).with_bg(existing.bg));
-        }
+        frame
+            .buffer
+            .set(x + col, y, Cell::from_char(ch).with_fg(fg));
     }
 }
 

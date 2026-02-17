@@ -71,3 +71,15 @@ pub(crate) fn dim_color(c: PackedRgba, factor: f64) -> PackedRgba {
         c.a(),
     )
 }
+
+/// Blend two pixel colors (50/50 average) then dim by `factor`.
+///
+/// Used by immersive mode to collapse half-block art cells (which encode
+/// two pixel rows via fg+bg) into a single uniform background color.
+/// This eliminates the brightness discontinuity that occurs when text
+/// overwrites a half-block cell and loses the fg pixel information.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub(crate) fn blend_and_dim(a: PackedRgba, b: PackedRgba, factor: f64) -> PackedRgba {
+    let avg = |x: u8, y: u8| -> u8 { ((f64::from(x) + f64::from(y)) * 0.5 * factor) as u8 };
+    PackedRgba::rgba(avg(a.r(), b.r()), avg(a.g(), b.g()), avg(a.b(), b.b()), 255)
+}

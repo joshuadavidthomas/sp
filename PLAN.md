@@ -20,6 +20,22 @@ capabilities — never work around limitations that don't exist:
 If something should "not be there," make it transparent — don't try to
 match the background color manually.
 
+## NO EMOJIS
+
+**Never use emoji characters in the TUI.** Emojis render inconsistently
+across terminals — wrong widths, colored background boxes, missing
+glyphs, broken alignment. Use terminal-native Unicode glyphs only:
+
+- Play: `▶` (U+25B6)  Pause: `‖` (U+2016)
+- Skip: `⟨⟨` / `⟩⟩`  Progress: `━` `●`
+- Indicators: `▸` `♪` `◦` `▌` `×` `!` `·`
+- Blocks: `▓` `░` `█` `▀` `▄`
+- Bars: `▁▂▃▄▅▆▇█`
+
+If a character has an emoji presentation variant (like ⏸, ⏯, ⏭),
+**do not use it**. It will render with a colored background box in
+most terminals. Find a text-mode alternative instead.
+
 ## Dependencies
 
 Research findings and version decisions for all external dependencies.
