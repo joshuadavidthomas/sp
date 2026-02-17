@@ -54,14 +54,13 @@ use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
 use sp_core::ShuffleState;
 
-use crate::album_art;
-use crate::album_art::ArtRenderer;
-use crate::big_text;
+use super::album_art;
+use super::album_art::ArtRenderer;
+use super::big_text;
 use crate::fmt::format_artists;
 use crate::fmt::format_duration;
 use crate::layout::LayoutMode;
 use crate::theme::Theme;
-use crate::widgets;
 
 /// Borrowed spectrum state needed for rendering the visualizer.
 pub struct SpectrumState<'a> {
@@ -121,7 +120,7 @@ pub fn render(
                     );
                 }
             }
-            widgets::render_error_overlay(playback.error, theme, area, frame);
+            super::render_error_overlay(playback.error, theme, area, frame);
         }
     }
 }
@@ -161,7 +160,7 @@ fn render_side_by_side(
         .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
     art_renderer.render_cover(cols[0], hue, frame);
 
-    let meta_area = widgets::inset(cols[1], 2, 1, 1, 2);
+    let meta_area = super::inset(cols[1], 2, 1, 1, 2);
     render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);
 }
 
@@ -181,7 +180,7 @@ fn render_stacked(
         // Art + spacer + inset consumes ≥9 rows, leaving too few for
         // metadata (title, artist, album, progress, badges, help).
         // Below 16 rows, skip the art and give metadata all the space.
-        let meta_area = widgets::inset(area, 1, 1, 1, 1);
+        let meta_area = super::inset(area, 1, 1, 1, 1);
         render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);
         return;
     }
@@ -209,7 +208,7 @@ fn render_stacked(
         .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
     art_renderer.render_cover(art_area, hue, frame);
 
-    let meta_area = widgets::inset(rows[2], 1, 1, 1, 1);
+    let meta_area = super::inset(rows[2], 1, 1, 1, 1);
     render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);
 }
 
@@ -315,7 +314,7 @@ fn render_hero_metadata(
         render_spectrum(spectrum, theme, chunks[7], frame);
     }
 
-    widgets::render_help_line(
+    super::render_help_line(
         "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  t theme  q quit",
         theme,
         chunks[8],
@@ -345,8 +344,8 @@ fn render_hero_progress(
     let elapsed_str = format_duration(display_progress);
     let total_str = format_duration(total);
 
-    let elapsed_w = crate::widgets::text_width(elapsed_str.len() + 1); // + space
-    let total_w = crate::widgets::text_width(total_str.len() + 1); // + space
+    let elapsed_w = super::text_width(elapsed_str.len() + 1); // + space
+    let total_w = super::text_width(total_str.len() + 1); // + space
 
     if area.width < elapsed_w + total_w + 8 {
         let label = format!("{elapsed_str} / {total_str}");

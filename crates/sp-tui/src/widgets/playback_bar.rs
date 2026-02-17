@@ -155,7 +155,7 @@ fn render_track_row(
     // Build right side: volume + shuffle + repeat
     let right_spans = build_controls(state, theme);
     let right_width = right_spans.iter().map(|s| s.content.len()).sum::<usize>();
-    let right_w = crate::widgets::text_width(right_width).min(area.width / 2);
+    let right_w = super::text_width(right_width).min(area.width / 2);
 
     if right_w > 0 && area.width > right_w + 10 {
         let cols = Flex::horizontal()
@@ -207,8 +207,8 @@ fn render_progress_row(
 
     let elapsed_str = format!(" {} ", format_duration(display_progress));
     let total_str = format!(" {} ", format_duration(total));
-    let elapsed_w = crate::widgets::text_width(elapsed_str.len());
-    let total_w = crate::widgets::text_width(total_str.len());
+    let elapsed_w = super::text_width(elapsed_str.len());
+    let total_w = super::text_width(total_str.len());
 
     // Need enough room for elapsed + at least a few bar chars + total.
     if area.width < elapsed_w + total_w + 4 {
@@ -280,7 +280,7 @@ fn write_spans_right(frame: &mut Frame, spans: &[Span<'_>], area: Rect) {
     }
 
     let total_len: usize = spans.iter().map(|s| s.content.len()).sum();
-    let total_w = crate::widgets::text_width(total_len);
+    let total_w = super::text_width(total_len);
     let start_x = area.right().saturating_sub(total_w);
 
     let mut x = start_x;

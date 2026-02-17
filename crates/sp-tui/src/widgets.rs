@@ -1,7 +1,13 @@
-//! Shared rendering primitives used across views.
+//! Rendering widgets and shared primitives.
 //!
-//! Small helpers that don't belong to any single view — error overlays,
-//! help lines, layout insets, color utilities.
+//! All visual components live here: the playback bar, hero now-playing
+//! view, album art renderer, big-text glyphs, and small shared helpers
+//! (error overlays, help lines, layout insets, color utilities).
+
+pub(crate) mod album_art;
+pub(crate) mod big_text;
+pub(crate) mod hero;
+pub(crate) mod playback_bar;
 
 use ftui::PackedRgba;
 use ftui::layout::Rect;

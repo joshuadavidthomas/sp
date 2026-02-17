@@ -13,16 +13,12 @@
 //! run_fullscreen(socket_path)?;
 //! ```
 
-mod album_art;
 mod app;
-mod big_text;
 mod bridge;
 mod error;
 mod fmt;
 mod layout;
 mod msg;
-mod now_playing_bar;
-mod now_playing_view;
 mod subscription;
 mod theme;
 mod widgets;

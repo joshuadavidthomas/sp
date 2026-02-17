@@ -28,11 +28,11 @@ use sp_core::Track;
 use sp_core::TrackId;
 use sp_core::Volume;
 
-use crate::album_art::ArtRenderer;
 use crate::bridge::DaemonBridge;
 use crate::msg::Msg;
 use crate::subscription::DaemonEventSub;
 use crate::theme;
+use crate::widgets::album_art::ArtRenderer;
 
 /// Which top-level view the TUI is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
