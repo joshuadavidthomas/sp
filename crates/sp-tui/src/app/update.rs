@@ -121,6 +121,10 @@ impl TuiApp {
             Msg::VolumeDown => self.update_volume(false),
             Msg::ToggleShuffle => self.update_shuffle(),
             Msg::CycleRepeat => self.update_repeat(),
+            Msg::ToggleImmersive => {
+                self.immersive = !self.immersive;
+                Cmd::none()
+            }
             Msg::CycleTheme => self.apply_and_persist_theme(self.theme_name.next()),
             Msg::OpenThemePicker => {
                 self.theme_picker_original = self.theme_name;

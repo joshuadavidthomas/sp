@@ -37,6 +37,9 @@ impl TuiApp {
             Event::Key(k) if k.is_char('d') => self.update_action(Msg::OpenDevices),
             Event::Key(k) if k.is_char('u') => self.update_action(Msg::OpenQueue),
             Event::Key(k) if k.is_char('l') => self.update_action(Msg::OpenLibrary),
+            Event::Key(k) if k.is_char('i') && self.view == super::ActiveView::NowPlaying => {
+                self.update_action(Msg::ToggleImmersive)
+            }
             Event::Key(k) if k.is_char('q') => self.update_action(Msg::Quit),
             Event::Key(k)
                 if k.is_char(' ')

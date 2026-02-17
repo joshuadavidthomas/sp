@@ -21,15 +21,14 @@
 use std::time::Duration;
 
 use ftui::Frame;
-use ftui::Style;
 use ftui::layout::Constraint;
 use ftui::layout::Flex;
 use ftui::layout::Rect;
+use ftui::render::cell::Cell;
 use ftui::text::Line;
 use ftui::text::Span;
 use ftui::widgets::Widget;
 use ftui::widgets::paragraph::Paragraph;
-use ftui::widgets::progress::ProgressBar;
 use sp_core::PlayState;
 use sp_core::PlaybackStatus;
 use sp_core::RepeatMode;
@@ -81,7 +80,7 @@ pub fn render(
     match playback {
         None => {
             let line = Line::from_spans([
-                Span::styled(" ⏸  ", theme.paused()),
+                Span::styled(" ‖  ", theme.paused()),
                 Span::styled("Nothing playing", theme.muted()),
             ]);
             Paragraph::new(line).render(rows[1], frame);
@@ -128,7 +127,7 @@ fn render_track_row(
     // Build left side: icon + track · artist
     let (icon, icon_style) = match state.status {
         PlaybackStatus::Playing => (" ▶  ", theme.playing()),
-        PlaybackStatus::Paused => (" ⏸  ", theme.paused()),
+        PlaybackStatus::Paused => (" ‖  ", theme.paused()),
     };
 
     let left_spans: Vec<Span> = if let Some(ref track) = state.track {
@@ -236,15 +235,42 @@ fn render_progress_row(
         .style(theme.muted())
         .render(cols[0], frame);
 
-    ProgressBar::new()
-        .ratio(ratio)
-        .style(Style::new().fg(theme.fg_secondary))
-        .gauge_style(theme.progress_filled())
-        .render(cols[1], frame);
+    // Custom ━●━ progress bar.
+    render_track_bar(ratio, theme, cols[1], frame);
 
     Paragraph::new(total_str)
         .style(theme.muted())
         .render(cols[2], frame);
+}
+
+/// Render a ━●━ progress track.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn render_track_bar(ratio: f64, theme: &Theme, area: Rect, frame: &mut Frame) {
+    if area.is_empty() {
+        return;
+    }
+    let w = area.width;
+    let filled = (f64::from(w) * ratio).round() as u16;
+    let knob_pos = filled.min(w.saturating_sub(1));
+
+    for col in 0..w {
+        let x = area.x + col;
+        if col == knob_pos {
+            frame
+                .buffer
+                .set(x, area.y, Cell::from_char('●').with_fg(theme.fg_primary));
+        } else if col < filled {
+            frame
+                .buffer
+                .set(x, area.y, Cell::from_char('━').with_fg(theme.progress_bar));
+        } else {
+            frame.buffer.set(
+                x,
+                area.y,
+                Cell::from_char('━').with_fg(theme.progress_bar_bg),
+            );
+        }
+    }
 }
 
 /// Build the right-side control spans (volume, shuffle, repeat).

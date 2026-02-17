@@ -114,6 +114,33 @@ pub(crate) fn render_truncated(
     fg: PackedRgba,
     frame: &mut Frame,
 ) -> u16 {
+    render_truncated_inner(text, x, y, max_width, fg, false, frame)
+}
+
+/// Like [`render_truncated`], but preserves the existing cell backgrounds.
+///
+/// Used by the immersive layout to render big text over dimmed album art
+/// without overwriting the art with transparent (terminal default) bg.
+pub(crate) fn render_truncated_over(
+    text: &str,
+    x: u16,
+    y: u16,
+    max_width: u16,
+    fg: PackedRgba,
+    frame: &mut Frame,
+) -> u16 {
+    render_truncated_inner(text, x, y, max_width, fg, true, frame)
+}
+
+fn render_truncated_inner(
+    text: &str,
+    x: u16,
+    y: u16,
+    max_width: u16,
+    fg: PackedRgba,
+    preserve_bg: bool,
+    frame: &mut Frame,
+) -> u16 {
     let mut cx = x;
     for ch in text.chars() {
         let g = glyph(ch);
@@ -141,15 +168,23 @@ pub(crate) fn render_truncated(
                     continue;
                 }
 
+                // Determine the background: either preserve existing cell bg
+                // (for rendering over art) or use TRANSPARENT (normal mode).
+                let existing_bg = if preserve_bg {
+                    frame
+                        .buffer
+                        .get(cell_x, cell_y)
+                        .map_or(PackedRgba::TRANSPARENT, |c| c.bg)
+                } else {
+                    PackedRgba::TRANSPARENT
+                };
+
                 // Half-block encoding: each terminal cell has a top and bottom
-                // pixel. Use TRANSPARENT for the "off" half so it inherits
-                // whatever background is already rendered (terminal default
-                // or theme fill). Skip cells where both pixels are off.
-                let transparent = PackedRgba::TRANSPARENT;
+                // pixel. Skip cells where both pixels are off.
                 let (ch_out, fg_out, bg_out) = match (top_on, bot_on) {
-                    (true, true) => (FULL_BLOCK, fg, transparent),
-                    (true, false) => (UPPER_HALF_BLOCK, fg, transparent),
-                    (false, true) => (LOWER_HALF_BLOCK, fg, transparent),
+                    (true, true) => (FULL_BLOCK, fg, existing_bg),
+                    (true, false) => (UPPER_HALF_BLOCK, fg, existing_bg),
+                    (false, true) => (LOWER_HALF_BLOCK, fg, existing_bg),
                     (false, false) => continue,
                 };
                 frame.buffer.set(

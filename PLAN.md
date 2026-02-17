@@ -1,5 +1,25 @@
 # Build Plan
 
+## ftui rendering capabilities
+
+ftui (FrankenTUI) is ported from OpenTUI and has **rich terminal rendering
+support**. It is not a lowest-common-denominator TUI library. Use its full
+capabilities — never work around limitations that don't exist:
+
+- **`PackedRgba::TRANSPARENT`** — real transparency, not a hack. Use it
+  for compositing layers. Don't fake backgrounds with theme colors.
+- **Alpha blending** — ftui composites layers with real alpha. Overlays,
+  dimmed backdrops, fade effects are all first-class.
+- **Overlay/modal system** — built-in modal stack, not hand-rolled z-order.
+- **Half-block / Braille canvas** — pixel-level rendering with proper
+  color per sub-cell pixel.
+- **Rich cell model** — each cell carries fg, bg (both `PackedRgba` with
+  alpha), attributes, and grapheme content.
+
+**Rule: when in doubt, use TRANSPARENT, not a hardcoded color.**
+If something should "not be there," make it transparent — don't try to
+match the background color manually.
+
 ## Dependencies
 
 Research findings and version decisions for all external dependencies.

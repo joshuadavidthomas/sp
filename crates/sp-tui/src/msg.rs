@@ -139,6 +139,8 @@ pub enum Msg {
     /// A debounced search timer fired. Only acted on if the generation
     /// still matches the current `search_generation`.
     DebouncedSearch { generation: u64, query: String },
+    /// Toggle immersive mode (full-screen art background).
+    ToggleImmersive,
     /// Toggle the debug overlay.
     ToggleDebug,
     /// Periodic tick for progress bar animation.

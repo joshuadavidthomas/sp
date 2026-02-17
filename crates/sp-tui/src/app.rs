@@ -166,6 +166,7 @@ const TICK_INTERVAL: Duration = Duration::from_millis(16);
 const NUM_SPECTRUM_BANDS: usize = 32;
 
 /// Application state for the TUI.
+#[allow(clippy::struct_excessive_bools)]
 pub struct TuiApp {
     playback: Option<PlayState>,
     view: ActiveView,
@@ -214,6 +215,8 @@ pub struct TuiApp {
     show_theme_picker: bool,
     theme_picker_selected: usize,
     theme_picker_original: theme::ThemeName,
+    /// Immersive mode — full-screen art background on now-playing.
+    immersive: bool,
 }
 
 impl TuiApp {
@@ -278,6 +281,7 @@ impl TuiApp {
             show_theme_picker: false,
             theme_picker_selected: 0,
             theme_picker_original: theme_name,
+            immersive: false,
         }
     }
 

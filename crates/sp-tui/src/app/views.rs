@@ -33,24 +33,36 @@ impl TuiApp {
         }
 
         let mode = layout::LayoutMode::from_width(area.width);
-        let (content_area, bar_area) = layout::split_shell(area, mode);
 
-        match self.view {
-            ActiveView::NowPlaying => self.view_now_playing(content_area, frame),
-            ActiveView::Search => self.view_search(content_area, frame),
-            ActiveView::Devices => self.view_devices(content_area, frame),
-            ActiveView::Queue => self.view_queue(content_area, frame),
-            ActiveView::Library => self.view_library(content_area, frame),
+        // Immersive mode on now-playing: hero gets the full screen,
+        // no playback bar (the hero already shows everything).
+        let hide_bar = self.immersive && self.view == ActiveView::NowPlaying;
+
+        if hide_bar {
+            match self.view {
+                ActiveView::NowPlaying => self.view_now_playing(area, frame),
+                _ => unreachable!(),
+            }
+        } else {
+            let (content_area, bar_area) = layout::split_shell(area, mode);
+
+            match self.view {
+                ActiveView::NowPlaying => self.view_now_playing(content_area, frame),
+                ActiveView::Search => self.view_search(content_area, frame),
+                ActiveView::Devices => self.view_devices(content_area, frame),
+                ActiveView::Queue => self.view_queue(content_area, frame),
+                ActiveView::Library => self.view_library(content_area, frame),
+            }
+
+            playback_bar::render(
+                self.playback.as_ref(),
+                self.display_progress(),
+                &self.theme,
+                mode,
+                bar_area,
+                frame,
+            );
         }
-
-        playback_bar::render(
-            self.playback.as_ref(),
-            self.display_progress(),
-            &self.theme,
-            mode,
-            bar_area,
-            frame,
-        );
 
         if self.show_debug {
             self.render_debug_overlay(area, frame);
@@ -80,6 +92,7 @@ impl TuiApp {
             &self.theme,
             &self.art_renderer,
             &spectrum,
+            self.immersive,
             area,
             frame,
         );
