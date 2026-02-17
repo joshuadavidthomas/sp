@@ -191,8 +191,16 @@ fn render_side_by_side(
         .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
     art_renderer.render_cover(cols[0], hue, art, frame);
 
-    let meta_area = super::inset(cols[1], 2, 2, 1, 3);
-    render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);
+    let meta_area = super::inset(cols[1], 2, 2, 0, 3);
+    render_hero_metadata(
+        state,
+        display_progress,
+        theme,
+        spectrum,
+        meta_area,
+        cols[1],
+        frame,
+    );
 }
 
 /// Stacked hero layout: art above, metadata below, centered.
@@ -210,8 +218,16 @@ fn render_stacked(
     frame: &mut Frame,
 ) {
     if area.height < 16 {
-        let meta_area = super::inset(area, 1, 1, 1, 1);
-        render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);
+        let meta_area = super::inset(area, 1, 1, 0, 1);
+        render_hero_metadata(
+            state,
+            display_progress,
+            theme,
+            spectrum,
+            meta_area,
+            area,
+            frame,
+        );
         return;
     }
 
@@ -235,8 +251,16 @@ fn render_stacked(
         .map_or(0.5, |t| album_art::hue_from_str(t.album.id.as_str()));
     art_renderer.render_cover(art_area, hue, art, frame);
 
-    let meta_area = super::inset(rows[2], 1, 1, 1, 1);
-    render_hero_metadata(state, display_progress, theme, spectrum, meta_area, frame);
+    let meta_area = super::inset(rows[2], 1, 1, 0, 1);
+    render_hero_metadata(
+        state,
+        display_progress,
+        theme,
+        spectrum,
+        meta_area,
+        rows[2],
+        frame,
+    );
 }
 
 /// Immersive layout: full-screen album art background with dimmed overlay.
@@ -488,6 +512,9 @@ fn write_progress_over_art(
 
 /// Render the metadata section of the hero now-playing view.
 ///
+/// `area` is the inset region for text layout; `panel_area` is the full
+/// panel (no inset). The spectrum uses `panel_area` to render edge-to-edge.
+///
 /// Layout with generous spacing:
 /// ```text
 /// T R A C K  N A M E          (big text, 3 rows)
@@ -500,7 +527,7 @@ fn write_progress_over_art(
 ///                              (spacer, 1 row)
 ///    ⟨⟨    ▶    ⟩⟩  vol · sh  (controls + status, 1 row, centered)
 ///                              (spacer, 2 rows)
-/// ▓▓▓▒▒░░░▓▓▓▒▒░░░           (spectrum, fills remaining)
+/// ▓▓▓▒▒░░░▓▓▓▒▒░░░▓▓▓▒▒░░░  (spectrum, edge-to-edge, to bottom)
 /// ```
 fn render_hero_metadata(
     state: &PlayState,
@@ -508,6 +535,7 @@ fn render_hero_metadata(
     theme: &Theme,
     spectrum: &SpectrumState<'_>,
     area: Rect,
+    panel_area: Rect,
     frame: &mut Frame,
 ) {
     if area.is_empty() {
@@ -594,9 +622,19 @@ fn render_hero_metadata(
     // [8] Transport controls + status badges (centered).
     render_controls(state, theme, c[8], frame);
 
-    // [10] Braille spectrum fills remaining space.
+    // [10] Braille spectrum fills remaining space, edge-to-edge.
+    //
+    // The flex layout positions the spectrum start (c[10].y) within the
+    // inset area, but the spectrum renders using the full panel width
+    // and extends to the panel bottom for a seamless edge-to-edge look.
     if has_spectrum && c[10].height >= 2 {
-        render_spectrum(spectrum, theme, c[10], frame);
+        let spectrum_area = Rect::new(
+            panel_area.x,
+            c[10].y,
+            panel_area.width,
+            panel_area.bottom().saturating_sub(c[10].y),
+        );
+        render_spectrum(spectrum, theme, spectrum_area, frame);
     }
 }
 
