@@ -1543,23 +1543,22 @@ impl TuiApp {
 
         let (canvas_w, canvas_h) = painter.size();
         let bands = self.spectrum.len().max(1);
-        let col_width = (usize::from(canvas_w) / bands).max(1);
-        let col_w = i32::try_from(col_width).unwrap_or(i32::MAX);
-        let canvas_w_i32 = i32::from(canvas_w);
+        let cw = usize::from(canvas_w);
         let baseline = i32::from(canvas_h) - 1;
 
+        // Proportional positioning — each band spans from
+        // (i * canvas_w / bands) to ((i+1) * canvas_w / bands).
+        // This distributes the full width evenly with no truncation gap.
         for (i, &val) in self.spectrum.iter().enumerate() {
             let height = f64_to_i32(val * f64::from(canvas_h), 0, i32::from(canvas_h));
-            let x_start = i32::try_from(i.saturating_mul(col_width)).unwrap_or(i32::MAX);
+            let x_start = (i * cw) / bands;
+            let x_end = ((i + 1) * cw) / bands;
             let color = self.spectrum_colors[i];
 
-            for dx in 0..col_w {
-                let x_pos = x_start + dx;
-                if x_pos >= canvas_w_i32 {
-                    break;
-                }
+            for x_pos in x_start..x_end {
+                let xp = i32::try_from(x_pos).unwrap_or(i32::MAX);
                 for dy in 0..height {
-                    painter.point_colored(x_pos, baseline - dy, color);
+                    painter.point_colored(xp, baseline - dy, color);
                 }
             }
         }

@@ -789,23 +789,23 @@ Stop treating views as isolated full-screen pages. Build an app with
 persistent elements, like every real music player. All shell chrome
 renders through the theme engine.
 
-- [ ] Persistent now-playing bar at bottom — always visible across every
-  view. Shows: album art thumbnail (small, 3-4 rows), track + artist,
-  mini progress bar, playback state icon, volume. Like Spotify's bottom
-  bar. This is the single most impactful change — you never lose context.
-- [ ] Navigation model — primary content area fills most of the screen.
+- [x] Persistent now-playing bar at bottom — always visible across every
+  view. Shows: track + artist, album, mini progress bar, playback state
+  icon, volume, shuffle, repeat. Like Spotify's bottom bar. This is the
+  single most impactful change — you never lose context.
+- [x] Navigation model — primary content area fills most of the screen.
   Overlays (search, devices, help) appear on top without destroying it.
   Queue slides in as a side panel. Library is the main content. Now-playing
   is the default/home view.
-- [ ] Responsive layout — adapt to terminal width. Wide (>160 cols):
+- [x] Responsive layout — adapt to terminal width. Wide (>160 cols):
   two-panel layout (library + now-playing side by side). Medium (80-160):
   single panel with bottom bar. Narrow (<80): compact mode, hide art,
   collapse to essentials.
-- [ ] Minimal chrome — no borders by default. Use whitespace, alignment,
+- [x] Minimal chrome — no borders by default. Use whitespace, alignment,
   and subtle separators (thin rules, contrast changes) instead of boxes
   around everything. Borders only where they serve a purpose (modal edges,
   maybe panel separators).
-- [ ] Minimum size handling — degrade gracefully below ~80×24. Hide
+- [x] Minimum size handling — degrade gracefully below ~80×24. Hide
   spectrum, collapse art, shrink to essential info.
 
 ### 4.5.3 Now Playing — the hero view
