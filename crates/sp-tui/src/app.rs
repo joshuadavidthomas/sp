@@ -28,7 +28,6 @@ use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
-use ftui::widgets::progress::ProgressBar;
 use ftui_extras::canvas::CanvasRef;
 use ftui_extras::canvas::Mode;
 use ftui_extras::canvas::Painter;
@@ -37,7 +36,6 @@ use sp_core::AlbumId;
 use sp_core::ArtistId;
 use sp_core::DeviceInfo;
 use sp_core::PlayState;
-use sp_core::PlaybackStatus;
 use sp_core::Playlist;
 use sp_core::PlaylistId;
 use sp_core::RepeatMode;
@@ -50,7 +48,10 @@ use sp_protocol::Request;
 use tokio::runtime::Handle;
 
 use crate::bridge::DaemonBridge;
+use crate::layout;
+use crate::layout::LayoutMode;
 use crate::msg::Msg;
+use crate::now_playing_bar;
 use crate::subscription::DaemonEventSub;
 use crate::theme;
 
@@ -550,14 +551,36 @@ impl Model for TuiApp {
     fn view(&self, frame: &mut Frame) {
         let area = Rect::new(0, 0, frame.width(), frame.height());
 
-        match self.view {
-            ActiveView::NowPlaying => self.view_now_playing(area, frame),
-            ActiveView::Search => self.view_search(area, frame),
-            ActiveView::Devices => self.view_devices(area, frame),
-            ActiveView::Queue => self.view_queue(area, frame),
-            ActiveView::Library => self.view_library(area, frame),
+        // Graceful degradation for tiny terminals.
+        if layout::is_too_small(area.width, area.height) {
+            self.render_too_small(area, frame);
+            frame.set_cursor_visible(false);
+            return;
         }
 
+        let mode = LayoutMode::from_width(area.width);
+        let (content_area, bar_area) = layout::split_shell(area, mode);
+
+        // Render the active content view (borderless).
+        match self.view {
+            ActiveView::NowPlaying => self.view_now_playing(content_area, frame),
+            ActiveView::Search => self.view_search(content_area, frame),
+            ActiveView::Devices => self.view_devices(content_area, frame),
+            ActiveView::Queue => self.view_queue(content_area, frame),
+            ActiveView::Library => self.view_library(content_area, frame),
+        }
+
+        // Persistent now-playing bar at the bottom of every view.
+        now_playing_bar::render(
+            self.playback.as_ref(),
+            self.display_progress(),
+            &self.theme,
+            mode,
+            bar_area,
+            frame,
+        );
+
+        // Overlays render on top of everything (full area).
         if self.show_debug {
             self.render_debug_overlay(area, frame);
         }
@@ -1453,15 +1476,7 @@ impl TuiApp {
     }
 
     fn view_now_playing(&self, area: Rect, frame: &mut Frame) {
-        let outer = Block::new()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .title(" Now Playing ")
-            .style(self.theme.border());
-        let inner = outer.inner(area);
-        outer.render(area, frame);
-
-        if inner.is_empty() {
+        if area.is_empty() {
             return;
         }
 
@@ -1470,23 +1485,20 @@ impl TuiApp {
                 if let Some(ref err) = self.error {
                     Paragraph::new(format!("⚠ {err}"))
                         .style(self.theme.error())
-                        .render(inner, frame);
+                        .render(area, frame);
                 } else {
                     Paragraph::new("Connecting…")
                         .style(self.theme.muted())
-                        .render(inner, frame);
+                        .render(area, frame);
                 }
             }
             Some(ref state) => {
                 let has_visible_spectrum = self.spectrum.iter().any(|&v| v > 0.001);
-                let has_spectrum = has_visible_spectrum && inner.height > 10;
+                let has_spectrum = has_visible_spectrum && area.height > 8;
                 let chunks = Flex::vertical()
                     .constraints(if has_spectrum {
                         vec![
                             Constraint::Fixed(3), // track info
-                            Constraint::Fixed(1), // spacer
-                            Constraint::Fixed(1), // progress bar
-                            Constraint::Fixed(1), // time + status
                             Constraint::Fixed(1), // spacer
                             Constraint::Min(4),   // spectrum
                             Constraint::Fixed(1), // help
@@ -1494,75 +1506,39 @@ impl TuiApp {
                     } else {
                         vec![
                             Constraint::Fixed(3), // track info
-                            Constraint::Fixed(1), // spacer
-                            Constraint::Fixed(1), // progress bar
-                            Constraint::Fixed(1), // time + status
                             Constraint::Min(0),   // spacer
                             Constraint::Fixed(0), // no spectrum
                             Constraint::Fixed(1), // help
                         ]
                     })
-                    .split(inner);
+                    .split(area);
 
                 render_track_info(state, &self.theme, chunks[0], frame);
 
-                // Progress bar — use the local clock (synced to server)
-                // rather than the stored snapshot so the bar advances
-                // smoothly between server broadcasts.
-                let progress = self.display_progress();
-                let ratio = state.track.as_ref().map_or(0.0, |t| {
-                    if t.duration.as_secs() == 0 {
-                        0.0
-                    } else {
-                        progress.as_secs_f64() / t.duration.as_secs_f64()
-                    }
-                });
-                let elapsed = format_duration(progress);
-                let total = state
-                    .track
-                    .as_ref()
-                    .map_or_else(|| "--:--".to_string(), |t| format_duration(t.duration));
-                let label = format!("{elapsed} / {total}");
-                ProgressBar::new()
-                    .ratio(ratio.clamp(0.0, 1.0))
-                    .label(&label)
-                    .style(Style::new().fg(self.theme.fg_secondary))
-                    .gauge_style(self.theme.progress_filled())
-                    .render(chunks[2], frame);
-
-                render_status_line(state, &self.theme, chunks[3], frame);
-
-                if has_spectrum && chunks[5].height >= 2 {
-                    self.render_spectrum(chunks[5], frame);
+                if has_spectrum && chunks[2].height >= 2 {
+                    self.render_spectrum(chunks[2], frame);
                 }
 
                 render_help_line(
                     "/ search  l library  u queue  d devices  ␣ play/pause  n/p skip  +/- vol  t theme  q quit",
                     &self.theme,
-                    chunks[6],
+                    chunks[3],
                     frame,
                 );
 
-                self.render_error(inner, frame);
+                self.render_error(area, frame);
             }
         }
     }
 
     fn render_spectrum(&self, area: Rect, frame: &mut Frame) {
-        let block = Block::new()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::new().fg(self.theme.fg_disabled));
-        let inner = block.inner(area);
-        block.render(area, frame);
-
-        if inner.is_empty() {
+        if area.is_empty() {
             return;
         }
 
         // Reuse the cached painter — grows if needed, never shrinks.
         let mut painter = self.spectrum_painter.borrow_mut();
-        painter.ensure_for_area(inner, Mode::Braille);
+        painter.ensure_for_area(area, Mode::Braille);
         painter.clear();
 
         let (canvas_w, canvas_h) = painter.size();
@@ -1590,23 +1566,11 @@ impl TuiApp {
 
         CanvasRef::from_painter(&painter)
             .style(Style::new().fg(self.theme.accent))
-            .render(inner, frame);
+            .render(area, frame);
     }
 
     fn view_search(&self, area: Rect, frame: &mut Frame) {
-        let outer = Block::new()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .title(" Search ")
-            .style(if self.search_focused {
-                self.theme.border_focused()
-            } else {
-                self.theme.border()
-            });
-        let inner = outer.inner(area);
-        outer.render(area, frame);
-
-        if inner.is_empty() {
+        if area.is_empty() {
             return;
         }
 
@@ -1615,10 +1579,9 @@ impl TuiApp {
                 Constraint::Fixed(1), // search input
                 Constraint::Fixed(1), // spacer
                 Constraint::Min(1),   // results
-                Constraint::Fixed(1), // status bar
                 Constraint::Fixed(1), // help
             ])
-            .split(inner);
+            .split(area);
 
         let mut input = self.search_input.clone();
         input = input
@@ -1661,42 +1624,37 @@ impl TuiApp {
             StatefulWidget::render(&list, chunks[2], frame, &mut state);
         }
 
-        self.render_mini_status(chunks[3], frame);
-
         let help = if self.search_focused {
             "Enter search  Tab/↓ results  Esc cancel"
         } else {
             "/ search  j/k navigate  Enter/␣ play  Esc back  q back"
         };
-        render_help_line(help, &self.theme, chunks[4], frame);
-        self.render_error(inner, frame);
+        render_help_line(help, &self.theme, chunks[3], frame);
+        self.render_error(area, frame);
     }
 
     fn view_devices(&self, area: Rect, frame: &mut Frame) {
-        let outer = Block::new()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .title(" Devices ")
-            .style(self.theme.border());
-        let inner = outer.inner(area);
-        outer.render(area, frame);
-
-        if inner.is_empty() {
+        if area.is_empty() {
             return;
         }
 
         let chunks = Flex::vertical()
             .constraints([
+                Constraint::Fixed(1), // heading
+                Constraint::Fixed(1), // spacer
                 Constraint::Min(1),   // device list
-                Constraint::Fixed(1), // status bar
                 Constraint::Fixed(1), // help
             ])
-            .split(inner);
+            .split(area);
+
+        Paragraph::new(" Devices")
+            .style(self.theme.track_name())
+            .render(chunks[0], frame);
 
         if self.devices.is_empty() {
             Paragraph::new("No devices found")
                 .style(self.theme.muted())
-                .render(chunks[0], frame);
+                .render(chunks[2], frame);
         } else {
             let items: Vec<ListItem> = self
                 .devices
@@ -1721,44 +1679,40 @@ impl TuiApp {
                 .highlight_symbol("▶ ");
 
             let mut state = self.device_list_state.clone();
-            StatefulWidget::render(&list, chunks[0], frame, &mut state);
+            StatefulWidget::render(&list, chunks[2], frame, &mut state);
         }
 
-        self.render_mini_status(chunks[1], frame);
         render_help_line(
             "j/k navigate  Enter/␣ transfer  Esc back  q back",
             &self.theme,
-            chunks[2],
+            chunks[3],
             frame,
         );
-        self.render_error(inner, frame);
+        self.render_error(area, frame);
     }
 
     fn view_queue(&self, area: Rect, frame: &mut Frame) {
-        let outer = Block::new()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .title(" Queue ")
-            .style(self.theme.border());
-        let inner = outer.inner(area);
-        outer.render(area, frame);
-
-        if inner.is_empty() {
+        if area.is_empty() {
             return;
         }
 
         let chunks = Flex::vertical()
             .constraints([
+                Constraint::Fixed(1), // heading
+                Constraint::Fixed(1), // spacer
                 Constraint::Min(1),   // track list
-                Constraint::Fixed(1), // status bar
                 Constraint::Fixed(1), // help
             ])
-            .split(inner);
+            .split(area);
+
+        Paragraph::new(" Queue")
+            .style(self.theme.track_name())
+            .render(chunks[0], frame);
 
         if self.queue_tracks.is_empty() {
             Paragraph::new("Queue is empty")
                 .style(self.theme.muted())
-                .render(chunks[0], frame);
+                .render(chunks[2], frame);
         } else {
             let items: Vec<ListItem> = self
                 .queue_tracks
@@ -1779,43 +1733,31 @@ impl TuiApp {
                 .highlight_symbol("▶ ");
 
             let mut state = self.queue_list_state.clone();
-            StatefulWidget::render(&list, chunks[0], frame, &mut state);
+            StatefulWidget::render(&list, chunks[2], frame, &mut state);
         }
 
-        self.render_mini_status(chunks[1], frame);
         render_help_line(
             "j/k navigate  Enter/␣ play  Esc back  q back",
             &self.theme,
-            chunks[2],
+            chunks[3],
             frame,
         );
-        self.render_error(inner, frame);
+        self.render_error(area, frame);
     }
 
     fn view_library(&self, area: Rect, frame: &mut Frame) {
-        let title = self.library_title();
-        let title_display = format!(" {title} ");
-        let outer = Block::new()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .title(title_display.as_str())
-            .style(self.theme.border());
-        let inner = outer.inner(area);
-        outer.render(area, frame);
-
-        if inner.is_empty() {
+        if area.is_empty() {
             return;
         }
 
         let chunks = Flex::vertical()
             .constraints([
-                Constraint::Fixed(1), // tab bar
+                Constraint::Fixed(1), // tab bar / breadcrumb
                 Constraint::Fixed(1), // spacer
                 Constraint::Min(1),   // list
-                Constraint::Fixed(1), // status bar
                 Constraint::Fixed(1), // help
             ])
-            .split(inner);
+            .split(area);
 
         // Tab bar (only at root level)
         if self.library_breadcrumb.is_empty() {
@@ -1870,8 +1812,6 @@ impl TuiApp {
             }
         }
 
-        self.render_mini_status(chunks[3], frame);
-
         let help = match self.library_view {
             LibraryView::SavedTracks => {
                 "j/k navigate  Enter/␣ play  1/2/3 tabs  h/⌫ back  Esc now playing  q back"
@@ -1884,19 +1824,8 @@ impl TuiApp {
             }
             LibraryView::ArtistAlbums { .. } => "j/k navigate  Enter/␣ open  h/⌫ back  q back",
         };
-        render_help_line(help, &self.theme, chunks[4], frame);
-        self.render_error(inner, frame);
-    }
-
-    fn library_title(&self) -> &str {
-        match &self.library_view {
-            LibraryView::SavedTracks | LibraryView::SavedAlbums | LibraryView::SavedPlaylists => {
-                "Library"
-            }
-            LibraryView::AlbumTracks { album_name, .. } => album_name,
-            LibraryView::ArtistAlbums { artist_name, .. } => artist_name,
-            LibraryView::PlaylistTracks { playlist_name, .. } => playlist_name,
-        }
+        render_help_line(help, &self.theme, chunks[3], frame);
+        self.render_error(area, frame);
     }
 
     fn library_breadcrumb_text(&self) -> String {
@@ -2059,25 +1988,22 @@ impl TuiApp {
         }
     }
 
-    fn render_mini_status(&self, area: Rect, frame: &mut Frame) {
-        if let Some(ref state) = self.playback {
-            let (icon, style) = match state.status {
-                PlaybackStatus::Playing => ("▶", self.theme.playing()),
-                PlaybackStatus::Paused => ("||", self.theme.paused()),
-            };
-            let info = state
-                .track
-                .as_ref()
-                .map_or("Nothing playing".to_string(), |t| {
-                    let artists = format_artists(&t.artists);
-                    format!("{} — {}", t.name, artists)
-                });
-            let line = Line::from_spans([
-                Span::styled(icon, style),
-                Span::raw(" "),
-                Span::styled(info, self.theme.body()),
-            ]);
-            Paragraph::new(line).render(area, frame);
+    /// Render a centered message when the terminal is too small.
+    fn render_too_small(&self, area: Rect, frame: &mut Frame) {
+        if area.is_empty() {
+            return;
+        }
+        let msg = format!(
+            "Terminal too small ({}×{} minimum)",
+            layout::MIN_WIDTH,
+            layout::MIN_HEIGHT
+        );
+        let y = area.y + area.height / 2;
+        if y < area.bottom() {
+            let msg_area = Rect::new(area.x, y, area.width, 1);
+            Paragraph::new(msg)
+                .style(self.theme.muted())
+                .render(msg_area, frame);
         }
     }
 
@@ -2437,37 +2363,6 @@ fn render_track_info(state: &PlayState, theme: &theme::Theme, area: Rect, frame:
     }
 }
 
-fn render_status_line(state: &PlayState, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
-    let (icon, icon_style) = match state.status {
-        PlaybackStatus::Playing => ("▶", theme.playing()),
-        PlaybackStatus::Paused => ("||", theme.paused()),
-    };
-
-    let mut spans = vec![Span::styled(icon, icon_style), Span::raw("  ")];
-
-    spans.push(Span::styled(format!("vol {}", state.volume), theme.body()));
-
-    if state.shuffle == ShuffleState::On {
-        spans.push(Span::raw("  "));
-        spans.push(Span::styled("shuffle", theme.active_badge()));
-    }
-
-    match state.repeat {
-        RepeatMode::Off => {}
-        RepeatMode::Track => {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled("repeat track", theme.active_badge()));
-        }
-        RepeatMode::Context => {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled("repeat all", theme.active_badge()));
-        }
-    }
-
-    let line = Line::from_spans(spans);
-    Paragraph::new(line).render(area, frame);
-}
-
 fn render_help_line(text: &str, theme: &theme::Theme, area: Rect, frame: &mut Frame) {
     Paragraph::new(text).style(theme.help()).render(area, frame);
 }
@@ -2613,6 +2508,7 @@ mod tests {
     use sp_core::AlbumId;
     use sp_core::Artist;
     use sp_core::ArtistId;
+    use sp_core::PlaybackStatus;
     use sp_core::Playlist;
     use sp_core::PlaylistId;
     use sp_core::SpectrumData;

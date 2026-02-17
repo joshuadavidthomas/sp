@@ -755,12 +755,15 @@ Replace hardcoded colors. Every render path goes through `&Theme`.
 
 #### Step 4: Theme switching and persistence
 
-- [ ] `t` keybind to cycle through built-in themes
-- [ ] `T` to open theme picker overlay (list with live preview)
-- [ ] Persist selection in config (`[theme] name = "nord"`)
-- [ ] Instant switch — no restart required
+- [x] `t` keybind to cycle through built-in themes
+- [x] `T` to open theme picker overlay (list with live preview)
+- [x] Persist selection in config (`~/.config/sp/theme`)
+- [x] Instant switch — no restart required
 
-#### Step 5: User-defined themes (TOML)
+#### Step 5: User-defined themes (TOML) — deferred
+
+Deferred — built-in themes cover the core experience. User-defined themes
+are polish that can land after the visual overhaul.
 
 - [ ] TOML theme definition: `~/.config/sp/themes/my-theme.toml` or
   inline in `config.toml` under `[theme.colors]`
@@ -769,7 +772,7 @@ Replace hardcoded colors. Every render path goes through `&Theme`.
 - [ ] Advanced users can override any slot
 - [ ] Validation: warn on low-contrast combinations
 
-#### Step 6: Album-art color integration (deferred)
+#### Step 6: Album-art color integration — deferred
 
 Depends on real album art data from sp-spotify. Wire up after playback
 is working end-to-end.

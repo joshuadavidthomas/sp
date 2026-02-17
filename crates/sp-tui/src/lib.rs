@@ -16,7 +16,9 @@
 mod app;
 mod bridge;
 mod error;
+mod layout;
 mod msg;
+mod now_playing_bar;
 mod subscription;
 mod theme;
 
