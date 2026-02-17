@@ -56,10 +56,10 @@ impl LayoutMode {
     }
 }
 
-/// Full now-playing bar height: separator (1) + title (1) + artist (1) + album (1) + progress (1).
+/// Full now-playing bar height: gap (1) + title (1) + artist (1) + album (1) + progress (1).
 pub const BAR_HEIGHT: u16 = 5;
 
-/// Compact bar height: separator (1) + title (1) + artist (1) + progress (1).
+/// Compact bar height: gap (1) + title (1) + artist (1) + progress (1).
 pub const BAR_HEIGHT_COMPACT: u16 = 4;
 
 /// Height of the bottom nav/help line.

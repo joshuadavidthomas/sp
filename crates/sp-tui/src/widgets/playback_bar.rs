@@ -5,7 +5,7 @@
 //!
 //! Layout (medium/wide, 5 rows):
 //! ```text
-//! ──────────────────────────────────────────────────────  (separator)
+//!                                                        (gap)
 //!  ▶  Track Name                          vol 75  ⟳ all
 //!     Artist Name
 //!     Album Name
@@ -14,7 +14,7 @@
 //!
 //! Layout (narrow/compact, 4 rows):
 //! ```text
-//! ──────────────────────────────────  (separator)
+//!                                (gap)
 //!  ▶  Track Name
 //!     Artist Name
 //!  2:34 ━━━━━━━━━━━━━━━━━━━━━━ 5:55
@@ -62,7 +62,7 @@ pub fn render(
 
     let constraints: Vec<Constraint> = if show_album {
         vec![
-            Constraint::Fixed(1), // separator
+            Constraint::Fixed(1), // gap
             Constraint::Fixed(1), // title + controls
             Constraint::Fixed(1), // artist
             Constraint::Fixed(1), // album
@@ -70,7 +70,7 @@ pub fn render(
         ]
     } else {
         vec![
-            Constraint::Fixed(1), // separator
+            Constraint::Fixed(1), // gap
             Constraint::Fixed(1), // title + controls
             Constraint::Fixed(1), // artist
             Constraint::Fixed(1), // progress
@@ -79,7 +79,7 @@ pub fn render(
 
     let rows = Flex::vertical().constraints(constraints).split(area);
 
-    render_separator(theme, rows[0], frame);
+    // rows[0] is an empty gap row — breathing room between content and bar.
 
     match playback {
         None => {
@@ -100,20 +100,6 @@ pub fn render(
                 render_progress_row(state, display_progress, theme, rows[3], frame);
             }
         }
-    }
-}
-
-/// Thin horizontal rule as the separator between content and bar.
-fn render_separator(theme: &Theme, area: Rect, frame: &mut Frame) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    // Write separator chars directly for efficiency.
-    let fg = theme.fg_disabled;
-    for x in area.x..area.right() {
-        frame
-            .buffer
-            .set(x, area.y, ftui::Cell::from_char('─').with_fg(fg));
     }
 }
 
