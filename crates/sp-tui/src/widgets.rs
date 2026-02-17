@@ -1,0 +1,59 @@
+//! Shared rendering primitives used across views.
+//!
+//! Small helpers that don't belong to any single view — error overlays,
+//! help lines, layout insets, color utilities.
+
+use ftui::PackedRgba;
+use ftui::layout::Rect;
+use ftui::render::frame::Frame;
+use ftui::widgets::Widget;
+use ftui::widgets::paragraph::Paragraph;
+
+use crate::theme::Theme;
+
+/// Render a help line (keyboard shortcut hints) in the given area.
+pub(crate) fn render_help_line(text: &str, theme: &Theme, area: Rect, frame: &mut Frame) {
+    Paragraph::new(text).style(theme.help()).render(area, frame);
+}
+
+/// Render an error message as an overlay near the bottom of the area.
+///
+/// Positioned at `area.bottom() - 2` so it sits above the help line
+/// but below the main content.
+pub(crate) fn render_error_overlay(
+    error: Option<&str>,
+    theme: &Theme,
+    area: Rect,
+    frame: &mut Frame,
+) {
+    if let Some(err) = error {
+        let y = area.bottom().saturating_sub(2);
+        if y >= area.y {
+            let err_area = Rect::new(area.x, y, area.width, 1);
+            Paragraph::new(format!("⚠ {err}"))
+                .style(theme.error())
+                .render(err_area, frame);
+        }
+    }
+}
+
+/// Inset a rectangle by the given amounts on each side.
+pub(crate) fn inset(area: Rect, top: u16, right: u16, bottom: u16, left: u16) -> Rect {
+    Rect::new(
+        area.x + left,
+        area.y + top,
+        area.width.saturating_sub(left + right),
+        area.height.saturating_sub(top + bottom),
+    )
+}
+
+/// Dim a color by a factor (0.0 = black, 1.0 = unchanged).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub(crate) fn dim_color(c: PackedRgba, factor: f64) -> PackedRgba {
+    PackedRgba::rgba(
+        (f64::from(c.r()) * factor) as u8,
+        (f64::from(c.g()) * factor) as u8,
+        (f64::from(c.b()) * factor) as u8,
+        c.a(),
+    )
+}

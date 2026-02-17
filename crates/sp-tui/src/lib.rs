@@ -22,8 +22,10 @@ mod fmt;
 mod layout;
 mod msg;
 mod now_playing_bar;
+mod now_playing_view;
 mod subscription;
 mod theme;
+mod widgets;
 
 use std::path::PathBuf;
 
