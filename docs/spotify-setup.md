@@ -1,6 +1,8 @@
-# Spotify Developer App Setup
+# Spotify Provider Setup
 
-`sp` uses the Spotify API for playback, search, and library access. You need a Spotify Developer app to authenticate.
+> **Note:** `sp` is an unofficial, personal project — not endorsed by or affiliated with Spotify. The Spotify backend is one provider implementation. You must bring your own Premium account and developer credentials.
+
+The Spotify provider uses the [Spotify Web API](https://developer.spotify.com/documentation/web-api) for library access, search, and playback control, and [librespot](https://github.com/librespot-org/librespot) for audio playback. You need a Spotify Developer app to authenticate.
 
 ## Prerequisites
 
