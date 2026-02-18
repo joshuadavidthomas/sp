@@ -4,7 +4,6 @@ use ftui::Frame;
 use ftui::layout::Constraint;
 use ftui::layout::Flex;
 use ftui::layout::Rect;
-use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
 use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
@@ -50,17 +49,25 @@ impl TuiApp {
                 })
                 .collect();
 
+            let item_count = items.len();
             let list = List::new(items)
                 .style(self.theme.list_normal())
                 .highlight_style(self.theme.list_selected())
                 .highlight_symbol("▶ ");
 
             let mut state = self.device_list_state.clone();
-            StatefulWidget::render(&list, chunks[2], frame, &mut state);
+            widgets::render_list_with_scrollbar(
+                &list,
+                item_count,
+                &mut state,
+                &self.theme,
+                chunks[2],
+                frame,
+            );
         }
 
         widgets::render_help_line(
-            "j/k navigate  Enter/␣ transfer  Esc back  q back",
+            "j/k navigate  g/G top/bottom  Enter/␣ transfer  Esc back  q back",
             &self.theme,
             chunks[3],
             frame,

@@ -4,7 +4,6 @@ use ftui::Frame;
 use ftui::layout::Constraint;
 use ftui::layout::Flex;
 use ftui::layout::Rect;
-use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
 use ftui::widgets::paragraph::Paragraph;
 
@@ -36,15 +35,19 @@ impl TuiApp {
                 .style(self.theme.muted())
                 .render(chunks[2], frame);
         } else {
-            let table =
-                tracklist::track_table(&self.queue_tracks, self.playing_track_id(), &self.theme);
-
             let mut state = self.queue_table_state.clone();
-            StatefulWidget::render(&table, chunks[2], frame, &mut state);
+            tracklist::render_track_table_with_scrollbar(
+                &self.queue_tracks,
+                self.playing_track_id(),
+                &mut state,
+                &self.theme,
+                chunks[2],
+                frame,
+            );
         }
 
         widgets::render_help_line(
-            "j/k navigate  Enter/␣ play  Esc back  q back",
+            "j/k navigate  g/G top/bottom  Enter/␣ play  Esc back  q back",
             &self.theme,
             chunks[3],
             frame,

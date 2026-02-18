@@ -70,6 +70,10 @@ pub enum Msg {
     SelectNext,
     /// Move selection up in a list.
     SelectPrev,
+    /// Jump to the first item in a list.
+    SelectFirst,
+    /// Jump to the last item in a list.
+    SelectLast,
     /// Activate the selected item (play track, etc.).
     Select,
     /// Open search (focus the search input).

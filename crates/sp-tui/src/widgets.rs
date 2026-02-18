@@ -11,10 +11,17 @@ pub(crate) mod playback_bar;
 pub(crate) mod tracklist;
 
 use ftui::PackedRgba;
+use ftui::Style;
 use ftui::layout::Rect;
 use ftui::render::frame::Frame;
+use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
+use ftui::widgets::list::List;
+use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
+use ftui::widgets::scrollbar::Scrollbar;
+use ftui::widgets::scrollbar::ScrollbarOrientation;
+use ftui::widgets::scrollbar::ScrollbarState;
 
 use crate::theme::Theme;
 
@@ -114,4 +121,42 @@ pub(crate) fn dim_color(c: PackedRgba, factor: f64) -> PackedRgba {
 pub(crate) fn blend_and_dim(a: PackedRgba, b: PackedRgba, factor: f64) -> PackedRgba {
     let avg = |x: u8, y: u8| -> u8 { ((f64::from(x) + f64::from(y)) * 0.5 * factor) as u8 };
     PackedRgba::rgba(avg(a.r(), b.r()), avg(a.g(), b.g()), avg(a.b(), b.b()), 255)
+}
+
+/// Render a `List` with a thin scrollbar on the right edge.
+///
+/// The scrollbar appears only when `item_count` exceeds the viewport
+/// height. When present, one column is reserved on the right for the
+/// scrollbar track/thumb.
+pub(crate) fn render_list_with_scrollbar(
+    list: &List,
+    item_count: usize,
+    state: &mut ListState,
+    theme: &Theme,
+    area: Rect,
+    frame: &mut Frame,
+) {
+    let viewport_rows = area.height as usize;
+    let needs_scrollbar = item_count > viewport_rows;
+
+    let (list_area, scrollbar_area) = if needs_scrollbar {
+        let la = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
+        let sb = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
+        (la, Some(sb))
+    } else {
+        (area, None)
+    };
+
+    StatefulWidget::render(list, list_area, frame, state);
+
+    if let Some(sb_area) = scrollbar_area {
+        let mut sb_state = ScrollbarState::new(item_count, state.offset, viewport_rows);
+
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .thumb_style(Style::new().fg(theme.fg_muted))
+            .track_style(Style::new().fg(theme.bg_surface))
+            .symbols("│", "█", None, None);
+
+        StatefulWidget::render(&scrollbar, sb_area, frame, &mut sb_state);
+    }
 }

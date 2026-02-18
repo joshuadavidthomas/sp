@@ -11,7 +11,6 @@ use ftui::layout::Flex;
 use ftui::layout::Rect;
 use ftui::text::Line;
 use ftui::text::Span;
-use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
 use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
@@ -60,19 +59,27 @@ impl TuiApp {
                 .map(|entry| self.render_search_entry(entry))
                 .collect();
 
+            let item_count = items.len();
             let list = List::new(items)
                 .style(self.theme.list_normal())
                 .highlight_style(self.theme.list_selected())
                 .highlight_symbol("▶ ");
 
             let mut state = self.search_list_state.clone();
-            StatefulWidget::render(&list, chunks[2], frame, &mut state);
+            widgets::render_list_with_scrollbar(
+                &list,
+                item_count,
+                &mut state,
+                &self.theme,
+                chunks[2],
+                frame,
+            );
         }
 
         let help = if self.search_focused {
             "Enter search  Tab/↓ results  Esc cancel"
         } else {
-            "/ search  j/k navigate  Enter/␣ play  Esc back  q back"
+            "/ search  j/k navigate  g/G top/bottom  Enter/␣ play  Esc back  q back"
         };
         widgets::render_help_line(help, &self.theme, chunks[3], frame);
         widgets::render_error_overlay(self.error.as_deref(), &self.theme, area, frame);

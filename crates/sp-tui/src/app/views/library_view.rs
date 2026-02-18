@@ -6,13 +6,11 @@ use ftui::layout::Flex;
 use ftui::layout::Rect;
 use ftui::text::Line;
 use ftui::text::Span;
-use ftui::widgets::StatefulWidget;
 use ftui::widgets::Widget;
 use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
-use ftui::widgets::table::TableState;
 
 use super::super::LibraryView;
 use super::super::TuiApp;
@@ -89,15 +87,17 @@ impl TuiApp {
 
         let help = match self.library_view {
             LibraryView::SavedTracks => {
-                "j/k navigate  Enter/␣ play  1/2/3 tabs  h/⌫ back  Esc now playing  q back"
+                "j/k navigate  g/G top/bottom  Enter/␣ play  1/2/3 tabs  h/⌫ back  Esc now playing  q back"
             }
             LibraryView::SavedAlbums | LibraryView::SavedPlaylists => {
-                "j/k navigate  Enter/␣ open  1/2/3 tabs  h/⌫ back  Esc now playing  q back"
+                "j/k navigate  g/G top/bottom  Enter/␣ open  1/2/3 tabs  h/⌫ back  Esc now playing  q back"
             }
             LibraryView::AlbumTracks { .. } | LibraryView::PlaylistTracks { .. } => {
-                "j/k navigate  Enter/␣ play  h/⌫ back  q back"
+                "j/k navigate  g/G top/bottom  Enter/␣ play  h/⌫ back  q back"
             }
-            LibraryView::ArtistAlbums { .. } => "j/k navigate  Enter/␣ open  h/⌫ back  q back",
+            LibraryView::ArtistAlbums { .. } => {
+                "j/k navigate  g/G top/bottom  Enter/␣ open  h/⌫ back  q back"
+            }
         };
         widgets::render_help_line(help, &self.theme, chunks[3], frame);
         widgets::render_error_overlay(self.error.as_deref(), &self.theme, area, frame);
@@ -152,9 +152,8 @@ impl TuiApp {
             .collect();
 
         render_paginated_list(
-            &items,
+            items,
             empty_msg,
-            self.library_albums.len(),
             self.library_albums_total,
             &self.library_albums_list_state,
             &self.theme,
@@ -174,9 +173,8 @@ impl TuiApp {
             .collect();
 
         render_paginated_list(
-            &items,
+            items,
             "No saved playlists",
-            self.library_playlists.len(),
             self.library_playlists_total,
             &self.library_playlists_list_state,
             &self.theme,
@@ -186,13 +184,13 @@ impl TuiApp {
     }
 }
 
-/// Render a track table with optional pagination footer.
+/// Render a track table with optional pagination footer and scrollbar.
 #[allow(clippy::too_many_arguments)]
 fn render_paginated_track_table(
     tracks: &[sp_core::Track],
     empty_msg: &str,
     total: u32,
-    table_state: &TableState,
+    table_state: &ftui::widgets::table::TableState,
     playing_track_id: Option<&sp_core::TrackId>,
     theme: &theme::Theme,
     area: Rect,
@@ -206,7 +204,6 @@ fn render_paginated_track_table(
     }
 
     let loaded = tracks.len();
-    let table = tracklist::track_table(tracks, playing_track_id, theme);
 
     if loaded < total as usize {
         let split = Flex::vertical()
@@ -214,7 +211,14 @@ fn render_paginated_track_table(
             .split(area);
 
         let mut state = table_state.clone();
-        StatefulWidget::render(&table, split[0], frame, &mut state);
+        tracklist::render_track_table_with_scrollbar(
+            tracks,
+            playing_track_id,
+            &mut state,
+            theme,
+            split[0],
+            frame,
+        );
 
         let info = format!("Showing {loaded}/{total} — scroll down to load more");
         Paragraph::new(info)
@@ -222,18 +226,23 @@ fn render_paginated_track_table(
             .render(split[1], frame);
     } else {
         let mut state = table_state.clone();
-        StatefulWidget::render(&table, area, frame, &mut state);
+        tracklist::render_track_table_with_scrollbar(
+            tracks,
+            playing_track_id,
+            &mut state,
+            theme,
+            area,
+            frame,
+        );
     }
 }
 
-/// Render a list with optional pagination footer.
+/// Render a list with optional pagination footer and scrollbar.
 ///
 /// Used for albums and playlists (non-table views).
-#[allow(clippy::too_many_arguments)]
 fn render_paginated_list(
-    items: &[ListItem],
+    items: Vec<ListItem>,
     empty_msg: &str,
-    loaded: usize,
     total: u32,
     list_state: &ListState,
     theme: &theme::Theme,
@@ -247,7 +256,8 @@ fn render_paginated_list(
         return;
     }
 
-    let list = List::new(items.to_vec())
+    let loaded = items.len();
+    let list = List::new(items)
         .style(theme.list_normal())
         .highlight_style(theme.list_selected())
         .highlight_symbol("▶ ");
@@ -258,7 +268,7 @@ fn render_paginated_list(
             .split(area);
 
         let mut state = list_state.clone();
-        StatefulWidget::render(&list, split[0], frame, &mut state);
+        widgets::render_list_with_scrollbar(&list, loaded, &mut state, theme, split[0], frame);
 
         let info = format!("Showing {loaded}/{total} — scroll down to load more");
         Paragraph::new(info)
@@ -266,7 +276,7 @@ fn render_paginated_list(
             .render(split[1], frame);
     } else {
         let mut state = list_state.clone();
-        StatefulWidget::render(&list, area, frame, &mut state);
+        widgets::render_list_with_scrollbar(&list, loaded, &mut state, theme, area, frame);
     }
 }
 

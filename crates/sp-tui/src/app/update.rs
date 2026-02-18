@@ -82,6 +82,14 @@ impl TuiApp {
                 self.move_search_selection(-1);
                 Cmd::none()
             }
+            Msg::SelectFirst if self.view == ActiveView::Search => {
+                self.jump_search_selection_to_first();
+                Cmd::none()
+            }
+            Msg::SelectLast if self.view == ActiveView::Search => {
+                self.jump_search_selection_to_last();
+                Cmd::none()
+            }
             Msg::Select if self.view == ActiveView::Search => self.play_selected_search(),
 
             Msg::SelectNext if self.view == ActiveView::Devices => {
@@ -90,6 +98,18 @@ impl TuiApp {
             }
             Msg::SelectPrev if self.view == ActiveView::Devices => {
                 self.move_device_selection(-1);
+                Cmd::none()
+            }
+            Msg::SelectFirst if self.view == ActiveView::Devices => {
+                if !self.devices.is_empty() {
+                    self.device_list_state.select(Some(0));
+                }
+                Cmd::none()
+            }
+            Msg::SelectLast if self.view == ActiveView::Devices => {
+                if !self.devices.is_empty() {
+                    self.device_list_state.select(Some(self.devices.len() - 1));
+                }
                 Cmd::none()
             }
             Msg::Select if self.view == ActiveView::Devices => self.transfer_to_selected(),
@@ -102,6 +122,19 @@ impl TuiApp {
                 self.move_queue_selection(-1);
                 Cmd::none()
             }
+            Msg::SelectFirst if self.view == ActiveView::Queue => {
+                if !self.queue_tracks.is_empty() {
+                    self.queue_table_state.select(Some(0));
+                }
+                Cmd::none()
+            }
+            Msg::SelectLast if self.view == ActiveView::Queue => {
+                if !self.queue_tracks.is_empty() {
+                    self.queue_table_state
+                        .select(Some(self.queue_tracks.len() - 1));
+                }
+                Cmd::none()
+            }
             Msg::Select if self.view == ActiveView::Queue => self.play_selected_queue_track(),
 
             Msg::SelectNext if self.view == ActiveView::Library => {
@@ -111,6 +144,14 @@ impl TuiApp {
             Msg::SelectPrev if self.view == ActiveView::Library => {
                 self.move_library_selection(-1);
                 Cmd::none()
+            }
+            Msg::SelectFirst if self.view == ActiveView::Library => {
+                self.jump_library_selection_to_first();
+                Cmd::none()
+            }
+            Msg::SelectLast if self.view == ActiveView::Library => {
+                self.jump_library_selection_to_last();
+                self.maybe_load_more_library()
             }
             Msg::Select if self.view == ActiveView::Library => self.activate_library_selection(),
 
@@ -335,6 +376,32 @@ impl TuiApp {
             }
         }
         self.search_list_state.select(Some(next));
+    }
+
+    fn jump_search_selection_to_first(&mut self) {
+        if self.search_entries.is_empty() {
+            return;
+        }
+        // Find the first non-header entry.
+        let first = self
+            .search_entries
+            .iter()
+            .position(|e| !e.is_header())
+            .unwrap_or(0);
+        self.search_list_state.select(Some(first));
+    }
+
+    fn jump_search_selection_to_last(&mut self) {
+        if self.search_entries.is_empty() {
+            return;
+        }
+        // Find the last non-header entry.
+        let last = self
+            .search_entries
+            .iter()
+            .rposition(|e| !e.is_header())
+            .unwrap_or(self.search_entries.len() - 1);
+        self.search_list_state.select(Some(last));
     }
 
     fn move_device_selection(&mut self, direction: i32) {

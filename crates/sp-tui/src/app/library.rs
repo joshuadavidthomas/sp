@@ -230,6 +230,53 @@ impl TuiApp {
         }
     }
 
+    pub(super) fn jump_library_selection_to_first(&mut self) {
+        match self.library_view {
+            LibraryView::SavedTracks
+            | LibraryView::AlbumTracks { .. }
+            | LibraryView::PlaylistTracks { .. } => {
+                if !self.library_tracks.is_empty() {
+                    self.library_tracks_table_state.select(Some(0));
+                }
+            }
+            LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
+                if !self.library_albums.is_empty() {
+                    self.library_albums_list_state.select(Some(0));
+                }
+            }
+            LibraryView::SavedPlaylists => {
+                if !self.library_playlists.is_empty() {
+                    self.library_playlists_list_state.select(Some(0));
+                }
+            }
+        }
+    }
+
+    pub(super) fn jump_library_selection_to_last(&mut self) {
+        match self.library_view {
+            LibraryView::SavedTracks
+            | LibraryView::AlbumTracks { .. }
+            | LibraryView::PlaylistTracks { .. } => {
+                let len = self.library_tracks.len();
+                if len > 0 {
+                    self.library_tracks_table_state.select(Some(len - 1));
+                }
+            }
+            LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
+                let len = self.library_albums.len();
+                if len > 0 {
+                    self.library_albums_list_state.select(Some(len - 1));
+                }
+            }
+            LibraryView::SavedPlaylists => {
+                let len = self.library_playlists.len();
+                if len > 0 {
+                    self.library_playlists_list_state.select(Some(len - 1));
+                }
+            }
+        }
+    }
+
     pub(super) fn maybe_load_more_library(&mut self) -> Cmd<Msg> {
         match self.library_view {
             LibraryView::SavedTracks => {

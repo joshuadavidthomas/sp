@@ -85,6 +85,12 @@ impl TuiApp {
             Event::Key(k) if k.is_char('k') || k.code == KeyCode::Up => {
                 self.update_action(Msg::SelectPrev)
             }
+            Event::Key(k) if k.is_char('g') || k.code == KeyCode::Home => {
+                self.update_action(Msg::SelectFirst)
+            }
+            Event::Key(k) if k.is_char('G') || k.code == KeyCode::End => {
+                self.update_action(Msg::SelectLast)
+            }
             Event::Key(k) if k.code == KeyCode::Enter => self.update_action(Msg::Select),
             _ => Cmd::none(),
         }
