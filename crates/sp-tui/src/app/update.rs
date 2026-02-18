@@ -199,9 +199,9 @@ impl TuiApp {
             Msg::GotQueue(tracks) => {
                 self.queue_tracks = tracks;
                 if self.queue_tracks.is_empty() {
-                    self.queue_list_state.select(None);
+                    self.queue_table_state.select(None);
                 } else {
-                    self.queue_list_state.select(Some(0));
+                    self.queue_table_state.select(Some(0));
                 }
                 Cmd::none()
             }
@@ -344,11 +344,11 @@ impl TuiApp {
 
     fn move_queue_selection(&mut self, direction: i32) {
         let len = self.queue_tracks.len();
-        super::move_list_selection(&mut self.queue_list_state, len, direction);
+        super::move_table_selection(&mut self.queue_table_state, len, direction);
     }
 
     fn play_selected_queue_track(&mut self) -> Cmd<Msg> {
-        if let Some(idx) = self.queue_list_state.selected()
+        if let Some(idx) = self.queue_table_state.selected
             && let Some(track) = self.queue_tracks.get(idx)
         {
             return self.bridge.cmd_play_track(track.id.clone());

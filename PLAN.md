@@ -1006,20 +1006,20 @@ procedural placeholder until the real image arrives.
 Every list of tracks (search results, queue, library, playlists) should
 look like a real tracklist, not a log file.
 
-- [ ] Table widget with columns: `#`, name, artist(s), album, duration
-- [ ] Column widths: `#` fixed 3, duration fixed 5, name/artist/album
+- [x] Table widget with columns: `#`, name, artist(s), album, duration
+- [x] Column widths: `#` fixed 3, duration fixed 5, name/artist/album
   proportional with min widths
 - [ ] Truncation with `…` for overflow in narrow columns
-- [ ] Typography hierarchy within rows: name bold/bright, artist medium,
+- [x] Typography hierarchy within rows: name bold/bright, artist medium,
   album dim, duration muted right-aligned. Eye should jump to the track
   name first.
 - [ ] Scrollbar on right edge — subtle, thin. Shows position in list.
-- [ ] Selection highlight spans the full row with accent color background.
+- [x] Selection highlight spans the full row with accent color background.
   Currently playing track gets a different highlight (or a small `♪`
   indicator in the `#` column).
 - [ ] VirtualizedList for library views with 1000+ tracks — must feel
   instant even with huge collections
-- [ ] Section headers in search results — distinct from content rows.
+- [x] Section headers in search results — distinct from content rows.
   Background band or rule separator. Count badge: `Tracks (24)`.
   Sections should feel like groups, not just bold text in a flat list.
 - [ ] Hover/selection should feel responsive — no flicker, no repaint

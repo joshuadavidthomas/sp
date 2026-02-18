@@ -42,6 +42,9 @@ impl TuiApp {
     }
 
     /// Build the flattened entry list from grouped search results.
+    ///
+    /// Each result type gets a section header followed by structured entries.
+    /// The structured fields enable per-column styled rendering in the view.
     pub(super) fn rebuild_search_entries(&mut self) {
         self.search_entries.clear();
 
@@ -51,11 +54,12 @@ impl TuiApp {
                 self.search_results.tracks.len()
             )));
             for track in &self.search_results.tracks {
-                let artists = format_artists(&track.artists);
-                let dur = format_duration(track.duration);
                 self.search_entries.push(SearchEntry::Track {
-                    display: format!("{} — {} ({})", track.name, artists, dur),
                     track_id: track.id.clone(),
+                    name: track.name.clone(),
+                    artists: format_artists(&track.artists),
+                    album_name: track.album.name.clone(),
+                    duration: format_duration(track.duration),
                 });
             }
         }
@@ -66,12 +70,14 @@ impl TuiApp {
                 self.search_results.albums.len()
             )));
             for album in &self.search_results.albums {
-                let display = if album.artists.is_empty() {
-                    album.name.clone()
-                } else {
-                    format!("{} — {}", album.name, format_artists(&album.artists))
-                };
-                self.search_entries.push(SearchEntry::Album { display });
+                self.search_entries.push(SearchEntry::Album {
+                    name: album.name.clone(),
+                    artists: if album.artists.is_empty() {
+                        String::new()
+                    } else {
+                        format_artists(&album.artists)
+                    },
+                });
             }
         }
 
@@ -82,7 +88,7 @@ impl TuiApp {
             )));
             for artist in &self.search_results.artists {
                 self.search_entries.push(SearchEntry::Artist {
-                    display: artist.name.clone(),
+                    name: artist.name.clone(),
                 });
             }
         }
@@ -94,7 +100,8 @@ impl TuiApp {
             )));
             for playlist in &self.search_results.playlists {
                 self.search_entries.push(SearchEntry::Playlist {
-                    display: format!("{} — {}", playlist.name, playlist.owner),
+                    name: playlist.name.clone(),
+                    owner: playlist.owner.clone(),
                 });
             }
         }

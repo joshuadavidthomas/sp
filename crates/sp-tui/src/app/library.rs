@@ -91,9 +91,9 @@ impl TuiApp {
                 }
                 self.library_tracks_total = total;
                 if self.library_tracks.is_empty() {
-                    self.library_tracks_list_state.select(None);
-                } else if self.library_tracks_list_state.selected().is_none() {
-                    self.library_tracks_list_state.select(Some(0));
+                    self.library_tracks_table_state.select(None);
+                } else if self.library_tracks_table_state.selected.is_none() {
+                    self.library_tracks_table_state.select(Some(0));
                 }
             }
             Msg::GotSavedAlbums { albums, total } => {
@@ -114,9 +114,9 @@ impl TuiApp {
                 self.library_tracks_total = usize_to_u32(self.library_tracks.len());
                 self.library_tracks_offset = 0;
                 if self.library_tracks.is_empty() {
-                    self.library_tracks_list_state.select(None);
+                    self.library_tracks_table_state.select(None);
                 } else {
-                    self.library_tracks_list_state.select(Some(0));
+                    self.library_tracks_table_state.select(Some(0));
                 }
             }
             Msg::GotArtistAlbums(albums) => {
@@ -151,7 +151,7 @@ impl TuiApp {
         let selected = match self.library_view {
             LibraryView::SavedTracks
             | LibraryView::AlbumTracks { .. }
-            | LibraryView::PlaylistTracks { .. } => self.library_tracks_list_state.selected(),
+            | LibraryView::PlaylistTracks { .. } => self.library_tracks_table_state.selected,
             LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
                 self.library_albums_list_state.selected()
             }
@@ -170,7 +170,7 @@ impl TuiApp {
             match &crumb.view {
                 LibraryView::SavedTracks => {
                     self.library_view = crumb.view;
-                    self.library_tracks_list_state
+                    self.library_tracks_table_state
                         .select(crumb.selected.or(Some(0)));
                     self.library_tracks_offset = 0;
                     self.bridge.cmd_get_saved_tracks(0, LIBRARY_PAGE_SIZE)
@@ -217,7 +217,7 @@ impl TuiApp {
             | LibraryView::AlbumTracks { .. }
             | LibraryView::PlaylistTracks { .. } => {
                 let len = self.library_tracks.len();
-                super::move_list_selection(&mut self.library_tracks_list_state, len, direction);
+                super::move_table_selection(&mut self.library_tracks_table_state, len, direction);
             }
             LibraryView::SavedAlbums | LibraryView::ArtistAlbums { .. } => {
                 let len = self.library_albums.len();
@@ -234,7 +234,7 @@ impl TuiApp {
         match self.library_view {
             LibraryView::SavedTracks => {
                 let loaded = usize_to_u32(self.library_tracks.len());
-                let selected = usize_to_u32(self.library_tracks_list_state.selected().unwrap_or(0));
+                let selected = usize_to_u32(self.library_tracks_table_state.selected.unwrap_or(0));
                 if loaded < self.library_tracks_total
                     && selected + 10 >= loaded
                     && self.library_tracks_offset < loaded
@@ -280,7 +280,7 @@ impl TuiApp {
             LibraryView::SavedTracks
             | LibraryView::AlbumTracks { .. }
             | LibraryView::PlaylistTracks { .. } => {
-                if let Some(idx) = self.library_tracks_list_state.selected()
+                if let Some(idx) = self.library_tracks_table_state.selected
                     && let Some(track) = self.library_tracks.get(idx)
                 {
                     return self.bridge.cmd_play_track(track.id.clone());

@@ -8,6 +8,7 @@ pub(crate) mod album_art;
 pub(crate) mod big_text;
 pub(crate) mod hero;
 pub(crate) mod playback_bar;
+pub(crate) mod tracklist;
 
 use ftui::PackedRgba;
 use ftui::layout::Rect;

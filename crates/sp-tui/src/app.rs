@@ -17,6 +17,7 @@ use ftui::Model;
 use ftui::runtime::subscription::Subscription;
 use ftui::widgets::input::TextInput;
 use ftui::widgets::list::ListState;
+use ftui::widgets::table::TableState;
 use ftui_extras::canvas::Mode;
 use ftui_extras::canvas::Painter;
 use sp_core::Album;
@@ -85,13 +86,30 @@ struct LibraryBreadcrumb {
 }
 
 /// An entry in the flattened search result list.
+///
+/// Each variant stores structured fields for per-column styled rendering
+/// rather than a pre-formatted display string.
 #[derive(Debug, Clone)]
 enum SearchEntry {
     Header(String),
-    Track { display: String, track_id: TrackId },
-    Album { display: String },
-    Artist { display: String },
-    Playlist { display: String },
+    Track {
+        track_id: TrackId,
+        name: String,
+        artists: String,
+        album_name: String,
+        duration: String,
+    },
+    Album {
+        name: String,
+        artists: String,
+    },
+    Artist {
+        name: String,
+    },
+    Playlist {
+        name: String,
+        owner: String,
+    },
 }
 
 impl SearchEntry {
@@ -183,13 +201,13 @@ pub struct TuiApp {
     devices: Vec<DeviceInfo>,
     device_list_state: ListState,
     queue_tracks: Vec<Track>,
-    queue_list_state: ListState,
+    queue_table_state: TableState,
     library_view: LibraryView,
     library_breadcrumb: Vec<LibraryBreadcrumb>,
     library_tracks: Vec<Track>,
     library_tracks_total: u32,
     library_tracks_offset: u32,
-    library_tracks_list_state: ListState,
+    library_tracks_table_state: TableState,
     library_albums: Vec<Album>,
     library_albums_total: u32,
     library_albums_offset: u32,
@@ -246,13 +264,13 @@ impl TuiApp {
             devices: Vec::new(),
             device_list_state: ListState::default(),
             queue_tracks: Vec::new(),
-            queue_list_state: ListState::default(),
+            queue_table_state: TableState::default(),
             library_view: LibraryView::SavedTracks,
             library_breadcrumb: Vec::new(),
             library_tracks: Vec::new(),
             library_tracks_total: 0,
             library_tracks_offset: 0,
-            library_tracks_list_state: ListState::default(),
+            library_tracks_table_state: TableState::default(),
             library_albums: Vec::new(),
             library_albums_total: 0,
             library_albums_offset: 0,
@@ -313,6 +331,14 @@ impl TuiApp {
         cmd
     }
 
+    /// The track ID of the currently playing track, if any.
+    fn playing_track_id(&self) -> Option<&TrackId> {
+        self.playback
+            .as_ref()
+            .and_then(|s| s.track.as_ref())
+            .map(|t| &t.id)
+    }
+
     fn display_progress(&self) -> Duration {
         let Some(ref state) = self.playback else {
             return Duration::ZERO;
@@ -365,11 +391,14 @@ impl Model for TuiApp {
     }
 }
 
-fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
+/// Compute the next selection index with wrap-around.
+///
+/// Returns `None` for empty lists, otherwise wraps forward/backward.
+fn next_selection(current: Option<usize>, len: usize, direction: i32) -> Option<usize> {
     if len == 0 {
-        return;
+        return None;
     }
-    let cur = state.selected().unwrap_or(0);
+    let cur = current.unwrap_or(0);
     let next = if direction > 0 {
         if cur + 1 >= len { 0 } else { cur + 1 }
     } else if cur == 0 {
@@ -377,7 +406,15 @@ fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
     } else {
         cur - 1
     };
-    state.select(Some(next));
+    Some(next)
+}
+
+fn move_list_selection(state: &mut ListState, len: usize, direction: i32) {
+    state.select(next_selection(state.selected(), len, direction));
+}
+
+fn move_table_selection(state: &mut TableState, len: usize, direction: i32) {
+    state.select(next_selection(state.selected, len, direction));
 }
 
 fn usize_to_u32(val: usize) -> u32 {
@@ -689,7 +726,7 @@ mod tests {
         let tracks = vec![sample_track(), sample_track()];
         app.update(Msg::GotQueue(tracks));
         assert_eq!(app.queue_tracks.len(), 2);
-        assert_eq!(app.queue_list_state.selected(), Some(0));
+        assert_eq!(app.queue_table_state.selected, Some(0));
     }
 
     #[test]
@@ -698,7 +735,7 @@ mod tests {
         app.view = ActiveView::Queue;
         app.update(Msg::GotQueue(vec![]));
         assert!(app.queue_tracks.is_empty());
-        assert_eq!(app.queue_list_state.selected(), None);
+        assert_eq!(app.queue_table_state.selected, None);
     }
 
     #[test]
@@ -706,16 +743,16 @@ mod tests {
         let mut app = test_app();
         app.view = ActiveView::Queue;
         app.queue_tracks = vec![sample_track(), sample_track(), sample_track()];
-        app.queue_list_state.select(Some(0));
+        app.queue_table_state.select(Some(0));
 
         app.update(Msg::SelectNext);
-        assert_eq!(app.queue_list_state.selected(), Some(1));
+        assert_eq!(app.queue_table_state.selected, Some(1));
 
         app.update(Msg::SelectNext);
-        assert_eq!(app.queue_list_state.selected(), Some(2));
+        assert_eq!(app.queue_table_state.selected, Some(2));
 
         app.update(Msg::SelectNext);
-        assert_eq!(app.queue_list_state.selected(), Some(0));
+        assert_eq!(app.queue_table_state.selected, Some(0));
     }
 
     #[test]
@@ -723,13 +760,13 @@ mod tests {
         let mut app = test_app();
         app.view = ActiveView::Queue;
         app.queue_tracks = vec![sample_track(), sample_track(), sample_track()];
-        app.queue_list_state.select(Some(0));
+        app.queue_table_state.select(Some(0));
 
         app.update(Msg::SelectPrev);
-        assert_eq!(app.queue_list_state.selected(), Some(2));
+        assert_eq!(app.queue_table_state.selected, Some(2));
 
         app.update(Msg::SelectPrev);
-        assert_eq!(app.queue_list_state.selected(), Some(1));
+        assert_eq!(app.queue_table_state.selected, Some(1));
     }
 
     #[test]
@@ -772,7 +809,7 @@ mod tests {
         app.update(Msg::GotSavedTracks { tracks, total: 100 });
         assert_eq!(app.library_tracks.len(), 2);
         assert_eq!(app.library_tracks_total, 100);
-        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+        assert_eq!(app.library_tracks_table_state.selected, Some(0));
     }
 
     #[test]
@@ -815,7 +852,7 @@ mod tests {
         app.update(Msg::GotAlbumTracks(tracks));
         assert_eq!(app.library_tracks.len(), 3);
         assert_eq!(app.library_tracks_total, 3);
-        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+        assert_eq!(app.library_tracks_table_state.selected, Some(0));
     }
 
     #[test]
@@ -835,16 +872,16 @@ mod tests {
         app.view = ActiveView::Library;
         app.library_view = LibraryView::SavedTracks;
         app.library_tracks = vec![sample_track(), sample_track(), sample_track()];
-        app.library_tracks_list_state.select(Some(0));
+        app.library_tracks_table_state.select(Some(0));
 
         app.update(Msg::SelectNext);
-        assert_eq!(app.library_tracks_list_state.selected(), Some(1));
+        assert_eq!(app.library_tracks_table_state.selected, Some(1));
 
         app.update(Msg::SelectNext);
-        assert_eq!(app.library_tracks_list_state.selected(), Some(2));
+        assert_eq!(app.library_tracks_table_state.selected, Some(2));
 
         app.update(Msg::SelectNext);
-        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+        assert_eq!(app.library_tracks_table_state.selected, Some(0));
     }
 
     #[test]
@@ -910,7 +947,7 @@ mod tests {
         app.library_tracks = (0..50).map(|_| sample_track()).collect();
         app.library_tracks_total = 200;
         app.library_tracks_offset = 0;
-        app.library_tracks_list_state.select(Some(45));
+        app.library_tracks_table_state.select(Some(45));
 
         let cmd = app.maybe_load_more_library();
         assert!(matches!(cmd, Cmd::Task(..)));
@@ -1024,7 +1061,7 @@ mod tests {
         app.update(Msg::GotPlaylistTracks(tracks));
         assert_eq!(app.library_tracks.len(), 3);
         assert_eq!(app.library_tracks_total, 3);
-        assert_eq!(app.library_tracks_list_state.selected(), Some(0));
+        assert_eq!(app.library_tracks_table_state.selected, Some(0));
     }
 
     #[test]
@@ -1107,7 +1144,7 @@ mod tests {
             total: 0,
         });
         assert!(app.library_tracks.is_empty());
-        assert_eq!(app.library_tracks_list_state.selected(), None);
+        assert_eq!(app.library_tracks_table_state.selected, None);
     }
 
     #[test]

@@ -1,4 +1,8 @@
 //! Search view — text input with grouped results list.
+//!
+//! Results use per-field styled spans so track names, artists, albums,
+//! and durations each get their own color from the theme's typography
+//! hierarchy.
 
 use ftui::Frame;
 use ftui::Style;
@@ -53,15 +57,7 @@ impl TuiApp {
             let items: Vec<ListItem> = self
                 .search_entries
                 .iter()
-                .map(|entry| match entry {
-                    SearchEntry::Header(label) => {
-                        ListItem::new(Line::from(Span::styled(label, self.theme.search_header())))
-                    }
-                    SearchEntry::Track { display, .. }
-                    | SearchEntry::Album { display }
-                    | SearchEntry::Artist { display }
-                    | SearchEntry::Playlist { display } => ListItem::new(format!("  {display}")),
-                })
+                .map(|entry| self.render_search_entry(entry))
                 .collect();
 
             let list = List::new(items)
@@ -80,5 +76,57 @@ impl TuiApp {
         };
         widgets::render_help_line(help, &self.theme, chunks[3], frame);
         widgets::render_error_overlay(self.error.as_deref(), &self.theme, area, frame);
+    }
+
+    /// Render a single search entry as a styled `ListItem`.
+    ///
+    /// Headers get bold accent color with a section-header feel.
+    /// Content entries use per-field styling: name in primary/bold,
+    /// artist in accent, album in muted, duration in dim.
+    fn render_search_entry(&self, entry: &SearchEntry) -> ListItem<'_> {
+        match entry {
+            SearchEntry::Header(label) => {
+                ListItem::new(Line::from(Span::styled(label, self.theme.search_header())))
+            }
+            SearchEntry::Track {
+                name,
+                artists,
+                album_name,
+                duration,
+                ..
+            } => {
+                let mut spans = vec![
+                    Span::raw("  "),
+                    Span::styled(name, self.theme.track_name()),
+                    Span::styled(" — ", self.theme.muted()),
+                    Span::styled(artists, self.theme.artist()),
+                ];
+                if !album_name.is_empty() {
+                    spans.push(Span::styled("  ", self.theme.muted()));
+                    spans.push(Span::styled(album_name, self.theme.album()));
+                }
+                spans.push(Span::styled("  ", self.theme.muted()));
+                spans.push(Span::styled(duration, self.theme.muted()));
+                ListItem::new(Line::from_spans(spans))
+            }
+            SearchEntry::Album { name, artists } => {
+                let mut spans = vec![Span::raw("  "), Span::styled(name, self.theme.track_name())];
+                if !artists.is_empty() {
+                    spans.push(Span::styled(" — ", self.theme.muted()));
+                    spans.push(Span::styled(artists, self.theme.artist()));
+                }
+                ListItem::new(Line::from_spans(spans))
+            }
+            SearchEntry::Artist { name } => ListItem::new(Line::from_spans(vec![
+                Span::raw("  "),
+                Span::styled(name, self.theme.track_name()),
+            ])),
+            SearchEntry::Playlist { name, owner } => ListItem::new(Line::from_spans(vec![
+                Span::raw("  "),
+                Span::styled(name, self.theme.track_name()),
+                Span::styled(" — ", self.theme.muted()),
+                Span::styled(owner, self.theme.artist()),
+            ])),
+        }
     }
 }

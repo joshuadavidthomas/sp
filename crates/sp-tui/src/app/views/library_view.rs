@@ -12,13 +12,14 @@ use ftui::widgets::list::List;
 use ftui::widgets::list::ListItem;
 use ftui::widgets::list::ListState;
 use ftui::widgets::paragraph::Paragraph;
+use ftui::widgets::table::TableState;
 
 use super::super::LibraryView;
 use super::super::TuiApp;
 use crate::fmt::format_artists;
-use crate::fmt::format_duration;
 use crate::theme;
 use crate::widgets;
+use crate::widgets::tracklist;
 
 impl TuiApp {
     pub(in crate::app) fn view_library(&self, area: Rect, frame: &mut Frame) {
@@ -118,25 +119,12 @@ impl TuiApp {
             _ => "No items",
         };
 
-        let items: Vec<ListItem> = self
-            .library_tracks
-            .iter()
-            .enumerate()
-            .map(|(i, track)| {
-                let name = &track.name;
-                let artists = format_artists(&track.artists);
-                let dur = format_duration(track.duration);
-                let num = i + 1;
-                ListItem::new(format!("{num:>3}  {name} — {artists}  ({dur})"))
-            })
-            .collect();
-
-        render_paginated_list(
-            &items,
+        render_paginated_track_table(
+            &self.library_tracks,
             empty_msg,
-            self.library_tracks.len(),
             self.library_tracks_total,
-            &self.library_tracks_list_state,
+            &self.library_tracks_table_state,
+            self.playing_track_id(),
             &self.theme,
             area,
             frame,
@@ -198,10 +186,50 @@ impl TuiApp {
     }
 }
 
+/// Render a track table with optional pagination footer.
+#[allow(clippy::too_many_arguments)]
+fn render_paginated_track_table(
+    tracks: &[sp_core::Track],
+    empty_msg: &str,
+    total: u32,
+    table_state: &TableState,
+    playing_track_id: Option<&sp_core::TrackId>,
+    theme: &theme::Theme,
+    area: Rect,
+    frame: &mut Frame,
+) {
+    if tracks.is_empty() {
+        Paragraph::new(empty_msg)
+            .style(theme.muted())
+            .render(area, frame);
+        return;
+    }
+
+    let loaded = tracks.len();
+    let table = tracklist::track_table(tracks, playing_track_id, theme);
+
+    if loaded < total as usize {
+        let split = Flex::vertical()
+            .constraints([Constraint::Min(1), Constraint::Fixed(1)])
+            .split(area);
+
+        let mut state = table_state.clone();
+        StatefulWidget::render(&table, split[0], frame, &mut state);
+
+        let info = format!("Showing {loaded}/{total} — scroll down to load more");
+        Paragraph::new(info)
+            .style(theme.muted())
+            .render(split[1], frame);
+    } else {
+        let mut state = table_state.clone();
+        StatefulWidget::render(&table, area, frame, &mut state);
+    }
+}
+
 /// Render a list with optional pagination footer.
 ///
-/// Shared by all library sub-views (tracks, albums, playlists).
-#[allow(clippy::cast_possible_truncation, clippy::too_many_arguments)]
+/// Used for albums and playlists (non-table views).
+#[allow(clippy::too_many_arguments)]
 fn render_paginated_list(
     items: &[ListItem],
     empty_msg: &str,
